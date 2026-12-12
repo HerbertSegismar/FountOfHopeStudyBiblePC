@@ -1,15 +1,7 @@
-﻿// Helpers/BibleVersionUtils.cs
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
-namespace FountOfHopeStudyBiblePC.Helpers
+﻿namespace FountOfHopeStudyBiblePC.Helpers
 {
     public static class BibleVersionUtils
     {
-        // ═══════════════════════════════════════════════════════════════
-        //  Short abbreviations (versionMap)
-        // ═══════════════════════════════════════════════════════════════
         public static Dictionary<string, string> VersionMap { get; } =
             new(StringComparer.OrdinalIgnoreCase)
             {
@@ -78,9 +70,6 @@ namespace FountOfHopeStudyBiblePC.Helpers
                 ["jf+.sqlite3"] = "JF+",
             };
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Full descriptions (descriptionMap)
-        // ═══════════════════════════════════════════════════════════════
         public static Dictionary<string, string> DescriptionMap { get; } =
             new(StringComparer.OrdinalIgnoreCase)
             {
@@ -149,9 +138,6 @@ namespace FountOfHopeStudyBiblePC.Helpers
                 ["bpv.sqlite3"] = "An Marahay Na Bareta Biblia",
             };
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Language map (versionLanguage)
-        // ═══════════════════════════════════════════════════════════════
         private static Dictionary<string, string> VersionLanguage { get; } =
             new(StringComparer.OrdinalIgnoreCase)
             {
@@ -220,9 +206,6 @@ namespace FountOfHopeStudyBiblePC.Helpers
                 ["bpv.sqlite3"] = "Bikolano",
             };
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Lookups
-        // ═══════════════════════════════════════════════════════════════
         public static string GetAbbreviation(string dbFile)
             => VersionMap.TryGetValue(dbFile, out var abbr) ? abbr : "Bible";
 
@@ -232,16 +215,6 @@ namespace FountOfHopeStudyBiblePC.Helpers
         public static string GetLanguageForVersion(string key)
             => VersionLanguage.TryGetValue(key, out var lang) ? lang : "English";
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Grouped-by-language (for the version picker UI)
-        // ═══════════════════════════════════════════════════════════════
-        /// <summary>
-        /// Returns each language with its enabled versions, in the order:
-        ///   1. English
-        ///   2. English Messianic
-        ///   3. Remaining languages in alphabetical order
-        /// Within each language, versions are sorted by their short name.
-        /// </summary>
         public static SortedDictionary<string, List<(string dbFile, string shortName)>>
             GetFilteredVersionsGroupedByLanguage(HashSet<string> disabledVersions)
         {
@@ -255,15 +228,13 @@ namespace FountOfHopeStudyBiblePC.Helpers
             {
                 var lang = VersionLanguage.TryGetValue(kv.Key, out var l) ? l : "Other";
                 if (!groups.TryGetValue(lang, out var list))
-                    groups[lang] = list = new List<(string, string)>();
+                    groups[lang] = list = [];
                 list.Add((kv.Key, kv.Value));
             }
 
-            // Sort each language's versions by short name
             foreach (var list in groups.Values)
                 list.Sort((a, b) => string.CompareOrdinal(a.shortName, b.shortName));
 
-            // Build the preferred language order
             var preferredOrder = new List<string> { "English", "English Messianic" };
             preferredOrder.AddRange(
                 groups.Keys

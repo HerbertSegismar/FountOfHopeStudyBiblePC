@@ -1,14 +1,11 @@
-﻿// Helpers/BibleData.cs
-using System.Collections.Generic;
-using System.Linq;
-using FountOfHopeStudyBiblePC.Models;
+﻿using FountOfHopeStudyBiblePC.Models;
 
 namespace FountOfHopeStudyBiblePC.Helpers
 {
     public static class BibleData
     {
-        private static readonly List<BibleBook> AllBooksList = new()
-        {
+        private static readonly List<BibleBook> AllBooksList =
+        [
             new() { CustomNumber =  10, Name = "Genesis",         Chapters = 50,  Testament = Testament.Old, Abbreviation = "Gen"   },
             new() { CustomNumber =  20, Name = "Exodus",          Chapters = 40,  Testament = Testament.Old, Abbreviation = "Exo"   },
             new() { CustomNumber =  30, Name = "Leviticus",       Chapters = 27,  Testament = Testament.Old, Abbreviation = "Lev"   },
@@ -75,29 +72,25 @@ namespace FountOfHopeStudyBiblePC.Helpers
             new() { CustomNumber = 710, Name = "3 John",          Chapters = 1,   Testament = Testament.New, Abbreviation = "3John" },
             new() { CustomNumber = 720, Name = "Jude",            Chapters = 1,   Testament = Testament.New, Abbreviation = "Jude"  },
             new() { CustomNumber = 730, Name = "Revelation",      Chapters = 22,  Testament = Testament.New, Abbreviation = "Rev"   },
-        };
+        ];
 
-        // Fill in the 1..66 standard number from list position.
         private static readonly List<BibleBook> BooksWithStandardNumbers =
-            AllBooksList
-                .Select((b, i) => b with { StandardNumber = i + 1 })
-                .ToList();
+            [.. AllBooksList.Select((b, i) => b with { StandardNumber = i + 1 })];
 
         public static IReadOnlyDictionary<int, BibleBook> BibleBooksMap { get; } =
             BooksWithStandardNumbers.ToDictionary(b => b.CustomNumber);
 
         public static IReadOnlyList<BibleBook> AllBooks { get; } = BooksWithStandardNumbers;
-        public static IReadOnlyList<BibleBook> OldTestamentBooks { get; } = BooksWithStandardNumbers.Where(b => b.Testament == Testament.Old).ToList();
-        public static IReadOnlyList<BibleBook> NewTestamentBooks { get; } = BooksWithStandardNumbers.Where(b => b.Testament == Testament.New).ToList();
+        public static IReadOnlyList<BibleBook> OldTestamentBooks { get; } = [.. BooksWithStandardNumbers.Where(b => b.Testament == Testament.Old)];
+        public static IReadOnlyList<BibleBook> NewTestamentBooks { get; } = [.. BooksWithStandardNumbers.Where(b => b.Testament == Testament.New)];
 
         public static BibleBook? GetBookByCustomNumber(int customNumber)
             => BibleBooksMap.TryGetValue(customNumber, out var book) ? book : null;
 
         public static BibleBook? GetBookByName(string name)
             => BooksWithStandardNumbers.FirstOrDefault(
-                b => string.Equals(b.Name, name, System.StringComparison.OrdinalIgnoreCase));
+                b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>Same as the Kotlin top-level `getBookInfo(bookNumber)`.</summary>
         public static BibleBook? GetBookInfo(int bookNumber) => GetBookByCustomNumber(bookNumber);
     }
 }

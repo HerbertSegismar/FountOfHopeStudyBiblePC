@@ -5,8 +5,6 @@ namespace FountOfHopeStudyBiblePC.Helpers
 {
     public static class CanvasElementHelpers
     {
-        /// <summary>Kotlin `offsetForPivotChange` — recompute the offset so the
-        /// visual position of the element does not jump when the pivot moves.</summary>
         public static Point OffsetForPivotChange(
             CanvasElement element,
             float oldPivotX, float oldPivotY,

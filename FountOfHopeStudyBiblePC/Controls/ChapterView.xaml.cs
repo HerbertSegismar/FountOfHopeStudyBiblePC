@@ -57,6 +57,21 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private const double InlineIconButtonSize = 35;
 
+        private const double SmoothScrollLerpFactor = 0.18;
+        private const double SmoothScrollSnapThreshold = 0.5;
+        private const double WheelScrollLines = 3.0;
+        private const double WheelVelocityScale = 0.22;
+        private const double WheelVelocityDecay = 0.85;
+        private const double WheelVelocityCutoff = 0.3;
+        private const double MaxWheelVelocity = 50.0;
+        private const double EndOfChapterBlankLines = 3.0;
+
+        private double _scrollTarget;
+        private double _scrollVelocity;
+        private double _lastSetScrollOffset = -1;
+        private bool _smoothScrolling;
+        private bool _scrollHookInstalled;
+
         private Popup? _inlineLayoutPopup;
         private Popup? _inlineMenuPopup;
         private RotateTransform? _inlineLayoutRotation;
@@ -195,6 +210,7 @@ namespace FountOfHopeStudyBiblePC.Controls
             LoadWordHighlights();
 
             HookWindowSizeChanged();
+            HookSmoothScroll();
 
             bool hasTarget = _isCurrentPage && _targetVerse.HasValue && _targetVerse.Value > 0;
             if (hasTarget)
@@ -232,6 +248,7 @@ namespace FountOfHopeStudyBiblePC.Controls
             if (_inlineLayoutPopup is { IsOpen: true }) _inlineLayoutPopup.IsOpen = false;
             if (_inlineMenuPopup is { IsOpen: true }) _inlineMenuPopup.IsOpen = false;
             UnhookWindowSizeChanged();
+            UnhookSmoothScroll();
         }
 
         private void HookWindowSizeChanged()
@@ -252,6 +269,112 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
             => UpdateInlineHeader();
+
+        private void HookSmoothScroll()
+        {
+            if (_scrollHookInstalled) return;
+            VerseScroller.PreviewMouseWheel += VerseScroller_PreviewMouseWheel;
+            VerseScroller.ScrollChanged += VerseScroller_ScrollChanged;
+            _scrollTarget = VerseScroller.VerticalOffset;
+            _scrollVelocity = 0;
+            _scrollHookInstalled = true;
+        }
+
+        private void UnhookSmoothScroll()
+        {
+            if (!_scrollHookInstalled) return;
+            StopSmoothScroll();
+            VerseScroller.PreviewMouseWheel -= VerseScroller_PreviewMouseWheel;
+            VerseScroller.ScrollChanged -= VerseScroller_ScrollChanged;
+            _scrollHookInstalled = false;
+        }
+
+        private void VerseScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) return;
+
+            e.Handled = true;
+            if (e.Delta == 0) return;
+
+            if (!_smoothScrolling)
+                _scrollTarget = VerseScroller.VerticalOffset;
+
+            double notches = e.Delta / 120.0;
+            double lineHeight = _viewModel.FontSize * 1.333;
+            double step = notches * lineHeight * WheelScrollLines;
+
+            double maxOffset = Math.Max(0, VerseScroller.ScrollableHeight);
+            _scrollTarget = Math.Clamp(_scrollTarget - step, 0, maxOffset);
+
+            _scrollVelocity += -step * WheelVelocityScale;
+            _scrollVelocity = Math.Clamp(
+                _scrollVelocity, -MaxWheelVelocity, MaxWheelVelocity);
+
+            StartSmoothScroll();
+        }
+
+        private void StartSmoothScroll()
+        {
+            if (_smoothScrolling) return;
+            _smoothScrolling = true;
+            CompositionTarget.Rendering += OnSmoothScrollTick;
+        }
+
+        private void StopSmoothScroll()
+        {
+            if (!_smoothScrolling) return;
+            _smoothScrolling = false;
+            _scrollVelocity = 0;
+            CompositionTarget.Rendering -= OnSmoothScrollTick;
+        }
+
+        private void OnSmoothScrollTick(object? sender, EventArgs e)
+        {
+            if (VerseScroller is null)
+            {
+                StopSmoothScroll();
+                return;
+            }
+
+            double maxOffset = Math.Max(0, VerseScroller.ScrollableHeight);
+
+            if (_scrollVelocity != 0)
+            {
+                _scrollTarget = Math.Clamp(_scrollTarget + _scrollVelocity, 0, maxOffset);
+                _scrollVelocity *= WheelVelocityDecay;
+                if (Math.Abs(_scrollVelocity) < WheelVelocityCutoff)
+                    _scrollVelocity = 0;
+            }
+
+            _scrollTarget = Math.Clamp(_scrollTarget, 0, maxOffset);
+
+            double current = VerseScroller.VerticalOffset;
+            double delta = _scrollTarget - current;
+
+            if (_scrollVelocity == 0 && Math.Abs(delta) <= SmoothScrollSnapThreshold)
+            {
+                _lastSetScrollOffset = _scrollTarget;
+                VerseScroller.ScrollToVerticalOffset(_scrollTarget);
+                StopSmoothScroll();
+                return;
+            }
+
+            double next = current + delta * SmoothScrollLerpFactor;
+            _lastSetScrollOffset = next;
+            VerseScroller.ScrollToVerticalOffset(next);
+        }
+
+        private void VerseScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            if (e.VerticalChange == 0) return;
+
+            if (Math.Abs(VerseScroller.VerticalOffset - _lastSetScrollOffset) < 0.01)
+                return;
+
+            _scrollVelocity = 0;
+            _scrollTarget = VerseScroller.VerticalOffset;
+            StopSmoothScroll();
+        }
 
         private void ApplyBackground()
         {
@@ -352,8 +475,6 @@ namespace FountOfHopeStudyBiblePC.Controls
             InlineLayoutIcon.Foreground = fg;
             InlineMenuIcon.Foreground = fg;
 
-            // Chapter-cycle chevrons — tint, and ghost when the current book
-            // has only one chapter.
             InlinePrevChapterIcon.Foreground = fg;
             InlineNextChapterIcon.Foreground = fg;
 
@@ -401,6 +522,8 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void RenderAll()
         {
+            StopSmoothScroll();
+
             var sv = VerseScroller;
             var savedVOffset = sv?.VerticalOffset ?? 0;
             var savedHOffset = sv?.HorizontalOffset ?? 0;
@@ -423,17 +546,31 @@ namespace FountOfHopeStudyBiblePC.Controls
                 }
             }
 
+            if (_content.Count > 0)
+                VerseItems.Items.Add(BuildEndOfChapterSpacer());
+
             if (savedVOffset > 0.5)
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (VerseScroller != null)
                     {
+                        _scrollTarget = savedVOffset;
+                        _lastSetScrollOffset = savedVOffset;
                         VerseScroller.ScrollToVerticalOffset(savedVOffset);
                         VerseScroller.ScrollToHorizontalOffset(savedHOffset);
                     }
                 }), DispatcherPriority.Loaded);
             }
+        }
+
+        private FrameworkElement BuildEndOfChapterSpacer()
+        {
+            double lineHeight = _viewModel.FontSize;
+            return new FrameworkElement
+            {
+                Height = lineHeight * EndOfChapterBlankLines,
+            };
         }
 
         private Color GetThemeColor() => _viewModel.SelectedColor ?? ColorHelpers.DefaultPrimaryColor;
@@ -1193,7 +1330,12 @@ namespace FountOfHopeStudyBiblePC.Controls
                     accumulated += container.ActualHeight;
             }
 
-            sv.ScrollToVerticalOffset(accumulated + offsetFromTop);
+            double target = accumulated + offsetFromTop;
+            _scrollTarget = target;
+            _lastSetScrollOffset = target;
+            _scrollVelocity = 0;
+            StopSmoothScroll();
+            sv.ScrollToVerticalOffset(target);
         }
 
         private void HighlightTargetVerse()
@@ -1260,12 +1402,12 @@ namespace FountOfHopeStudyBiblePC.Controls
             if (_onPassageChange is null) return;
 
             int totalChapters = BibleData.GetBookByCustomNumber(_passage.BookNumber)?.Chapters ?? 1;
-            if (totalChapters <= 1) return;    // single-chapter book — no-op
+            if (totalChapters <= 1) return;
 
             int current = _passage.Chapter;
             int target = direction > 0
-                ? (current >= totalChapters ? 1 : current + 1)      // last → first
-                : (current <= 1 ? totalChapters : current - 1);     // first → last
+                ? (current >= totalChapters ? 1 : current + 1)
+                : (current <= 1 ? totalChapters : current - 1);
 
             _onPassageChange(_passage.With(chapter: target, verse: 1));
         }

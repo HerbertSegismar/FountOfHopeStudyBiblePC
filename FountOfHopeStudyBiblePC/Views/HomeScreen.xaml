@@ -4,7 +4,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:FountOfHopeStudyBiblePC.Controls"
              xmlns:models="clr-namespace:FountOfHopeStudyBiblePC.Models"
+             xmlns:views="clr-namespace:FountOfHopeStudyBiblePC.Views"
              x:Name="HomeRoot">
+
+    <UserControl.Resources>
+        <views:DevotionalGradientConverter x:Key="DevotionalGradientConverter"/>
+    </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled"
@@ -280,16 +285,12 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <!-- 48×48 gradient icon box with PlayArrow -->
+                                    <!-- 48×48 gradient icon box with PlayArrow (randomized per item) -->
                                     <Border Grid.Column="0"
                                             Width="48" Height="48"
-                                            CornerRadius="12">
-                                        <Border.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                <GradientStop Color="#66A855F7" Offset="0"/>
-                                                <GradientStop Color="#05A855F7" Offset="1"/>
-                                            </LinearGradientBrush>
-                                        </Border.Background>
+                                            CornerRadius="12"
+                                            Background="{Binding Title,
+                                                Converter={StaticResource DevotionalGradientConverter}}">
                                         <TextBlock Text="▶"
                                                    FontSize="20"
                                                    Foreground="White"
@@ -311,14 +312,6 @@
                                                    Margin="0,4,0,0"
                                                    MaxHeight="32"/>
                                     </StackPanel>
-
-                                    <!-- Bookmark icon (decorative) -->
-                                    <TextBlock Grid.Column="2"
-                                               Text="🔖"
-                                               FontSize="18"
-                                               Foreground="{DynamicResource AccentBrush}"
-                                               VerticalAlignment="Center"
-                                               Margin="8,0,0,0"/>
                                 </Grid>
 
                                 <!-- HorizontalDivider -->

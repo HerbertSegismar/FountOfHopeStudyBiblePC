@@ -3,10 +3,13 @@ using FountOfHopeStudyBiblePC.Helpers;
 using FountOfHopeStudyBiblePC.Models;
 using FountOfHopeStudyBiblePC.Services;
 using FountOfHopeStudyBiblePC.ViewModels;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -446,7 +449,7 @@ namespace FountOfHopeStudyBiblePC.Views
             }
         }
 
-        private static ImageSource? LoadThumbnail(string? pathOrUri, int decodeWidth = 240)
+        private static BitmapImage? LoadThumbnail(string? pathOrUri, int decodeWidth = 240)
         {
             if (string.IsNullOrEmpty(pathOrUri))
                 return null;
@@ -663,5 +666,42 @@ namespace FountOfHopeStudyBiblePC.Views
         private void OpenDictionary_Click(object sender, RoutedEventArgs e) => _onOpenDictionaryClick();
         private void OpenAnimator_Click(object sender, RoutedEventArgs e) => _onOpenAnimatorClick();
         private void OpenGenerations_Click(object sender, RoutedEventArgs e) => _onOpenGenerationsClick();
+    }
+
+    public sealed class DevotionalGradientConverter : IValueConverter
+    {
+        private static readonly ConcurrentDictionary<string, Color> Cache = new();
+
+        private static Color GetRandomColor()
+        {
+            return Color.FromArgb(
+                0xFF,
+                (byte)(Random.Shared.NextSingle() * 255f),
+                (byte)(Random.Shared.NextSingle() * 255f),
+                (byte)(Random.Shared.NextSingle() * 255f));
+        }
+
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            var key = value as string ?? string.Empty;
+
+            var color = Cache.GetOrAdd(key, _ => GetRandomColor());
+
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(0, 1),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0x66, color.R, color.G, color.B), 0.0),
+                    new GradientStop(Color.FromArgb(0x05, color.R, color.G, color.B), 1.0),
+                }
+            };
+            brush.Freeze();
+            return brush;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+            => throw new NotSupportedException();
     }
 }

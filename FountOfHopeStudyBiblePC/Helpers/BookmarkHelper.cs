@@ -1,7 +1,4 @@
-﻿// Helpers/BookmarkHelper.cs
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using FountOfHopeStudyBiblePC.Models;
+﻿using FountOfHopeStudyBiblePC.Models;
 using FountOfHopeStudyBiblePC.Services;
 
 namespace FountOfHopeStudyBiblePC.Helpers
