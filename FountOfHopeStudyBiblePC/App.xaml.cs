@@ -14,6 +14,8 @@ namespace FountOfHopeStudyBiblePC
             ThemeResources.Install();
             ThemeManager.Changed += ThemeResources.Refresh;
 
+            SmoothScrollBehavior.Install();
+
             base.OnStartup(e);
         }
     }
