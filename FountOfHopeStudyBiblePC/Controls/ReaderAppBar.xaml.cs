@@ -1,7 +1,4 @@
-﻿// Controls/ReaderAppBar.cs
-using System;
-using System.Linq;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -836,6 +833,11 @@ namespace FountOfHopeStudyBiblePC.Controls
                 host.Children.Add(BuildOverlayOpacityItem());
                 host.Children.Add(AppBarShared.BuildSeparator());
             }
+            else
+            {
+                host.Children.Add(BuildBackgroundTextureItem());
+                host.Children.Add(AppBarShared.BuildSeparator());
+            }
 
             host.Children.Add(BuildDictionaryModeItem());
             host.Children.Add(AppBarShared.BuildSeparator());
@@ -1074,7 +1076,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                 BorderBrush = AppBarShared.MenuBorderBrush(_viewModel.DarkTheme, 0x33),
                 BorderThickness = new Thickness(1),
                 Foreground = fg,
-                Cursor = System.Windows.Input.Cursors.Hand,
+                Cursor = Cursors.Hand,
             };
             btn.Click += (_, _) => onClick();
             return btn;

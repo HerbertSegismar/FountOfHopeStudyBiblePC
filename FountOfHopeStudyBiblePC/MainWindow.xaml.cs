@@ -31,6 +31,9 @@ namespace FountOfHopeStudyBiblePC
             AppViewModelAccessor.Current = _viewModel;
             _fullScreenManager = new FullScreenManager(this);
 
+            BgModal.Bind(_viewModel);
+            BgModal.PickCustomRequested += () => PickCustomBackground();
+
             LoadPreferences();
             HookPreferenceSaving();
             ApplyTheme();
@@ -798,7 +801,7 @@ namespace FountOfHopeStudyBiblePC
             if (persistentPath == null) return;
 
             _viewModel.CustomTextureUri = persistentPath;
-            _viewModel.BgImageIndex = 36;
+            _viewModel.BgImageIndex = BackgroundModal.CustomIndex;
             _prefs.Set(PrefKeys.CustomTexture, persistentPath);
         }
 

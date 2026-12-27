@@ -1,12 +1,7 @@
-﻿// ViewModels/AppViewModel.cs
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
-using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using FountOfHopeStudyBiblePC.Helpers;
@@ -34,16 +29,10 @@ namespace FountOfHopeStudyBiblePC.ViewModels
             (byte)((argb >> 8) & 0xFF),
             (byte)(argb & 0xFF));
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Asset lists
-        // ═══════════════════════════════════════════════════════════════
-        public List<string> Textures { get; } = new();
-        public List<string> ImageFilesSm { get; } = new();
-        public List<string> ImageFilesMd { get; } = new();
+        public List<string> Textures { get; } = [];
+        public List<string> ImageFilesSm { get; } = [];
+        public List<string> ImageFilesMd { get; } = [];
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Animator state
-        // ═══════════════════════════════════════════════════════════════
         private float _animatorEditFontSize = 60f;
         public float AnimatorEditFontSize { get => _animatorEditFontSize; set => Set(ref _animatorEditFontSize, value); }
 
@@ -75,10 +64,10 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private Brush? _canvasBackgroundBrush;
         public Brush? CanvasBackgroundBrush { get => _canvasBackgroundBrush; set => Set(ref _canvasBackgroundBrush, value); }
 
-        public Dictionary<string, GradientConfig> AnimatorGradientPairs { get; } = new();
-        public ObservableCollection<CanvasElement> AnimatorCanvasElements { get; } = new();
+        public Dictionary<string, GradientConfig> AnimatorGradientPairs { get; } = [];
+        public ObservableCollection<CanvasElement> AnimatorCanvasElements { get; } = [];
 
-        private HashSet<string> _animatorSelectedElementIds = new();
+        private HashSet<string> _animatorSelectedElementIds = [];
         public HashSet<string> AnimatorSelectedElementIds { get => _animatorSelectedElementIds; set => Set(ref _animatorSelectedElementIds, value); }
 
         private string? _animatorSelectedElementId;
@@ -90,7 +79,7 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private string _animatorGroupName = "";
         public string AnimatorGroupName { get => _animatorGroupName; set => Set(ref _animatorGroupName, value); }
 
-        public Dictionary<string, string> AnimatorGroupNames { get; } = new();
+        public Dictionary<string, string> AnimatorGroupNames { get; } = [];
 
         private string? _animatorGroupToRenameId;
         public string? AnimatorGroupToRenameId { get => _animatorGroupToRenameId; set => Set(ref _animatorGroupToRenameId, value); }
@@ -182,10 +171,7 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private bool _showSaveMenu;
         public bool ShowSaveMenu { get => _showSaveMenu; set => Set(ref _showSaveMenu, value); }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Misc / global UI
-        // ═══════════════════════════════════════════════════════════════
-        private HashSet<string> _disabledVersions = new();
+        private HashSet<string> _disabledVersions = [];
         public HashSet<string> DisabledVersions { get => _disabledVersions; set => Set(ref _disabledVersions, value); }
 
         private string _versionInfoForDialog = "";
@@ -272,10 +258,6 @@ namespace FountOfHopeStudyBiblePC.ViewModels
                 if (_isDictionaryMode == value) return;
                 _isDictionaryMode = value;
 
-                // Modes are mutually exclusive: turning dictionary on turns
-                // highlight off, and vice versa. Subscribers to either property
-                // see the correct final state because we notify after both
-                // fields have been updated.
                 if (value && _isHighlightMode)
                 {
                     _isHighlightMode = false;
@@ -342,10 +324,7 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private string _selectedFontFamily = "system";
         public string SelectedFontFamily { get => _selectedFontFamily; set => Set(ref _selectedFontFamily, value); }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Navigation
-        // ═══════════════════════════════════════════════════════════════
-        public ObservableCollection<Screen> NavigationStack { get; } = new() { new Screen.Home() };
+        public ObservableCollection<Screen> NavigationStack { get; } = [new Screen.Home()];
 
         public void NavigateTo(Screen screen) => NavigationStack.Add(screen);
 
@@ -358,12 +337,9 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         public void UpdateCurrentScreen(Screen newScreen)
         {
             if (NavigationStack.Count > 0)
-                NavigationStack[NavigationStack.Count - 1] = newScreen;
+                NavigationStack[^1] = newScreen;
         }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Databases / versions
-        // ═══════════════════════════════════════════════════════════════
         private string _currentDbName = "kj2.sqlite3";
         public string CurrentDbName { get => _currentDbName; set => Set(ref _currentDbName, value); }
 
@@ -406,18 +382,12 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private bool _showBgModal;
         public bool ShowBgModal { get => _showBgModal; set => Set(ref _showBgModal, value); }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Passages
-        // ═══════════════════════════════════════════════════════════════
         private PassageSelection _primaryPassage = new(10, "Genesis", 1, 1);
         public PassageSelection PrimaryPassage { get => _primaryPassage; set => Set(ref _primaryPassage, value); }
 
         private PassageSelection _secondaryPassage = new(500, "John", 1, 1);
         public PassageSelection SecondaryPassage { get => _secondaryPassage; set => Set(ref _secondaryPassage, value); }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Background
-        // ═══════════════════════════════════════════════════════════════
         private int _bgImageIndex;
         public int BgImageIndex { get => _bgImageIndex; set => Set(ref _bgImageIndex, value); }
 
@@ -451,10 +421,7 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private bool _showReaderOverlayColorWheel;
         public bool ShowReaderOverlayColorWheel { get => _showReaderOverlayColorWheel; set => Set(ref _showReaderOverlayColorWheel, value); }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Highlight colors
-        // ═══════════════════════════════════════════════════════════════
-        public ObservableCollection<Color> PredefinedHighlightColors { get; } = new();
+        public ObservableCollection<Color> PredefinedHighlightColors { get; } = [];
 
         private static readonly Color[] DefaultHighlights =
         {
@@ -474,18 +441,12 @@ namespace FountOfHopeStudyBiblePC.ViewModels
                 PredefinedHighlightColors[index] = newColor;
         }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Old / new testament convenience
-        // ═══════════════════════════════════════════════════════════════
         public bool IsOldTestament
             => BibleData.GetBookByCustomNumber(PrimaryPassage.BookNumber)?.Testament == Testament.Old;
 
         public bool IsSecondaryOldTestament
             => BibleData.GetBookByCustomNumber(SecondaryPassage.BookNumber)?.Testament == Testament.Old;
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Constructor
-        // ═══════════════════════════════════════════════════════════════
         public AppViewModel()
         {
             ResetHighlightColorsToDefault();
@@ -506,22 +467,25 @@ namespace FountOfHopeStudyBiblePC.ViewModels
         private static IEnumerable<string> ScanFolder(string relativePath)
         {
             var full = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, relativePath);
-            if (!Directory.Exists(full)) return Enumerable.Empty<string>();
+            if (!Directory.Exists(full)) return [];
 
-            return Directory.EnumerateFiles(full)
-                .Where(f => f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                            f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-                            f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                            f.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
-                .Select(Path.GetFileName)
-                .Where(n => n != null)
-                .Cast<string>()
-                .ToList();
+            return [.. Directory.EnumerateFiles(full)
+        .Where(f => f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                    f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                    f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                    f.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
+        .Select(Path.GetFileName)
+        .Where(n => n != null)
+        .Cast<string>()
+        .OrderBy(NaturalSortKey)];
         }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Dictionary language helpers
-        // ═══════════════════════════════════════════════════════════════
+        private static int NaturalSortKey(string filename)
+        {
+            var stem = Path.GetFileNameWithoutExtension(filename);
+            return int.TryParse(stem, out var num) ? num : int.MaxValue;
+        }
+
         public void UpdateDictionaryForBibleLanguage(string bibleFile)
         {
             var lang = BibleVersionUtils.GetLanguageForVersion(bibleFile);
@@ -538,9 +502,6 @@ namespace FountOfHopeStudyBiblePC.ViewModels
                 .GetValueOrDefault(lang)?.FirstOrDefault() ?? "";
         }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Database refresh
-        // ═══════════════════════════════════════════════════════════════
         public async Task RefreshDatabasesAsync(string assetsRoot)
         {
             IsRefreshingDatabases = true;
@@ -598,9 +559,6 @@ namespace FountOfHopeStudyBiblePC.ViewModels
             }
         }
 
-        // ═══════════════════════════════════════════════════════════════
-        //  Animator element manipulation
-        // ═══════════════════════════════════════════════════════════════
         public void UpdateAnimatorElementKeyframes(string noteId, List<CanvasKeyframe> keyframes)
             => UpdateAnimatorElement(noteId, e => e with { Keyframes = keyframes });
 

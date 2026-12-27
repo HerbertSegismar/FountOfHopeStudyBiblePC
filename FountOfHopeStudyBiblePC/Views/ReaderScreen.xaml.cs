@@ -70,6 +70,10 @@ namespace FountOfHopeStudyBiblePC.Views
         private int _verseCommentaryChapter;
         private int _verseCommentaryVerse;
 
+        // Guards the slider write-back in OpenOptionsMenu so it doesn't
+        // trigger OverlayOpacitySlider_ValueChanged on every popup open.
+        private bool _suppressOverlaySlider;
+
         public ReaderScreen(
             PassageSelection passage,
             DatabaseHelper? databaseHelper,
@@ -123,6 +127,7 @@ namespace FountOfHopeStudyBiblePC.Views
             BuildHighlightColorBar();
             UpdatePaletteVisibility();
             RenderCurrentMode();
+            // First render already consumed _targetVerse; suppress it on future re-renders.
             _hasAppliedInitialScroll = true;
         }
 
@@ -131,7 +136,7 @@ namespace FountOfHopeStudyBiblePC.Views
             DatabaseHelper? databaseHelper,
             Action<PassageSelection> onPassageChange)
             : this(passage, databaseHelper, onPassageChange,
-                   ViewModels.AppViewModelAccessor.Current
+                   AppViewModelAccessor.Current
                    ?? throw new InvalidOperationException(
                        "ReaderScreen requires a live AppViewModel. " +
                        "Set AppViewModelAccessor.Current in MainWindow."))
@@ -630,7 +635,13 @@ namespace FountOfHopeStudyBiblePC.Views
             OptionsMenuBorder.Background = new SolidColorBrush(_viewModel.DarkTheme
                 ? _viewModel.DarkModalBackgroundColor
                 : _viewModel.LightModalBackgroundColor);
+
+            // Suppress the ValueChanged handler so opening the popup doesn't
+            // write the current value back into the ViewModel.
+            _suppressOverlaySlider = true;
             OverlayOpacitySlider.Value = _viewModel.OverlayOpacity;
+            _suppressOverlaySlider = false;
+
             OptionsMenuPopup.IsOpen = true;
         }
 
@@ -642,6 +653,7 @@ namespace FountOfHopeStudyBiblePC.Views
 
         private void OverlayOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (_suppressOverlaySlider) return;
             _viewModel.OverlayOpacity = (float)e.NewValue;
         }
 
@@ -960,7 +972,7 @@ namespace FountOfHopeStudyBiblePC.Views
 
             await Task.Delay(120);
 
-            var modal = new Views.Modals.VerseOptionsModal(
+            var modal = new VerseOptionsModal(
                 viewModel: _viewModel,
                 passage: _selectedPassage,
                 verse: _selectedVerse,
@@ -1023,11 +1035,13 @@ namespace FountOfHopeStudyBiblePC.Views
 
             await Task.Delay(120);
 
+            var db = _selectedIsPrimary ? _databaseHelper : _secondaryDatabaseHelper;
+
             var modal = new NotesModal(
                 viewModel: _viewModel,
                 verses: verses,
                 passage: _selectedPassage ?? _primaryCurrent,
-                databaseHelper: _databaseHelper,
+                databaseHelper: db,
                 onSave: () => { });
 
             var owner = Window.GetWindow(this);

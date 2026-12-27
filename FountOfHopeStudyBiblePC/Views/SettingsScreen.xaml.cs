@@ -45,7 +45,6 @@ namespace FountOfHopeStudyBiblePC.Views
             nameof(AppViewModel.LightOverlayColor),
             nameof(AppViewModel.FontSize),
             nameof(AppViewModel.OrbsCount),
-            nameof(AppViewModel.OverlayOpacity),
         };
 
         private static readonly Color DefaultAppPrimaryColor =
@@ -325,7 +324,7 @@ namespace FountOfHopeStudyBiblePC.Views
             content.Children.Add(BuildClickRow(
                 "Reader BG Texture",
                 "Choose from built-in textures or upload a custom one",
-                onClick: () => { },
+                onClick: () => _viewModel.ShowBgModal = true,
                 trailing: new TextBlock
                 {
                     Text = "›",
