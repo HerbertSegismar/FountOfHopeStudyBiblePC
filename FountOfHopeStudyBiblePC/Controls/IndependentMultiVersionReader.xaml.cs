@@ -14,7 +14,9 @@ namespace FountOfHopeStudyBiblePC.Controls
         private PassageSelection _primaryCurrent;
         private PassageSelection _secondaryCurrent;
         private readonly int? _targetVerse;
-        private readonly int? _secondaryTargetVerse;
+
+        private int? _secondaryTargetVerse;
+
         private readonly DatabaseHelper? _databaseHelper;
         private readonly DatabaseHelper? _secondaryDatabaseHelper;
         private readonly DatabaseHelper? _subheadingsDbHelper;
@@ -96,22 +98,33 @@ namespace FountOfHopeStudyBiblePC.Controls
 
             BuildLayout();
 
-            _viewModel.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(AppViewModel.MultiViewLayout))
-                    Dispatcher.BeginInvoke(new Action(BuildLayout),
-                        DispatcherPriority.Background);
-            };
+            Loaded += OnLoaded;
+            Unloaded += OnUnloaded;
         }
 
-        /// <summary>
-        /// Rebuilds only the secondary pane in place — used when the user
-        /// clicks the secondary column's chapter chevrons. The primary pane
-        /// is left untouched, so its scroll position is preserved.
-        /// </summary>
+        private void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        }
+
+        private void OnUnloaded(object sender, RoutedEventArgs e)
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        private void OnViewModelPropertyChanged(object? sender,
+            System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AppViewModel.MultiViewLayout))
+                Dispatcher.BeginInvoke(new Action(BuildLayout),
+                    DispatcherPriority.Background);
+        }
+
         public void SetSecondaryPassage(PassageSelection passage)
         {
             _secondaryCurrent = passage;
+            _secondaryTargetVerse = passage.Verse; 
+
             Preload(passage, _secondaryLoadedVerses, _secondaryDatabaseHelper);
 
             if (_secondaryView != null)
@@ -145,7 +158,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                     list.Add(s);
                 }
 
-                foreach (var v in verses)
+                foreach (var v in verses.OrderBy(v => v.VerseNumber))
                 {
                     if (subByVerse.TryGetValue(v.VerseNumber, out var subs))
                         foreach (var s in subs)

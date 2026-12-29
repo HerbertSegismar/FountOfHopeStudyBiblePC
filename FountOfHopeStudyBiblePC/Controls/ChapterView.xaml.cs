@@ -64,6 +64,11 @@ namespace FountOfHopeStudyBiblePC.Controls
         private RotateTransform? _inlineMenuRotation;
         private TextBox? _fontSizeBox;
         private Window? _hookedWindow;
+        private int _cachedBgIndex = -1;
+        private string? _cachedCustomUri;
+        private int _bgLoadGeneration;
+        private static readonly object BackgroundCacheLock = new();
+        private static readonly Dictionary<(int Index, string? Custom), BitmapImage> BackgroundCache = new();
 
         public ChapterView(
             PassageSelection passage,
@@ -118,7 +123,6 @@ namespace FountOfHopeStudyBiblePC.Controls
 
             BuildInlinePopups();
 
-            _viewModel.PropertyChanged += (_, e) => OnViewModelPropertyChanged(e);
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
         }
@@ -137,20 +141,25 @@ namespace FountOfHopeStudyBiblePC.Controls
             => IsLandscape && _viewModel.MultiVersion
                 && _viewModel.MultiViewLayout == "vertical";
 
-        private void OnViewModelPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+        private void OnViewModelPropertyChanged(object? sender,
+            System.ComponentModel.PropertyChangedEventArgs e)
         {
             switch (e.PropertyName)
             {
                 case nameof(AppViewModel.BgImageIndex):
+                case nameof(AppViewModel.CustomTextureUri):
+                    ApplyBackgroundImage();
+                    UpdateOverlay();
+                    break;
+
                 case nameof(AppViewModel.OverlayOpacity):
                 case nameof(AppViewModel.LightOverlayColor):
                 case nameof(AppViewModel.DarkOverlayColor):
-                    ApplyBackground();
-                    RenderAll();
+                    UpdateOverlay();
                     break;
 
                 case nameof(AppViewModel.DarkTheme):
-                    ApplyBackground();
+                    UpdateOverlay();
                     RenderAll();
                     UpdateInlineHeader();
                     if (_inlineMenuPopup is { IsOpen: true })
@@ -192,6 +201,8 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+
             LoadCrossRefCounts();
             LoadWordHighlights();
 
@@ -230,6 +241,8 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+
             if (_inlineLayoutPopup is { IsOpen: true }) _inlineLayoutPopup.IsOpen = false;
             if (_inlineMenuPopup is { IsOpen: true }) _inlineMenuPopup.IsOpen = false;
             UnhookWindowSizeChanged();
@@ -256,56 +269,148 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void ApplyBackground()
         {
+            ApplyBackgroundImage();
+            UpdateOverlay();
+        }
+
+        private static BitmapImage? TryGetCachedBackground(int bgIndex, string? customUri)
+        {
+            lock (BackgroundCacheLock)
+            {
+                return BackgroundCache.TryGetValue((bgIndex, customUri), out var bmp)
+                    ? bmp
+                    : null;
+            }
+        }
+
+        private static void StoreCachedBackground(int bgIndex, string? customUri, BitmapImage bmp)
+        {
+            lock (BackgroundCacheLock)
+            {
+                if (BackgroundCache.Count > 8)
+                    BackgroundCache.Clear();
+                BackgroundCache[(bgIndex, customUri)] = bmp;
+            }
+        }
+
+        private void ApplyBackgroundImage()
+        {
             var bgIndex = _viewModel.BgImageIndex;
+            var customUri = _viewModel.CustomTextureUri;
+
             if (bgIndex == 0)
             {
+                _bgLoadGeneration++;
                 BackgroundImage.Visibility = Visibility.Collapsed;
                 OverlayBorder.Visibility = Visibility.Collapsed;
+                _cachedBgIndex = 0;
+                _cachedCustomUri = null;
                 return;
             }
 
-            if (bgIndex == 36 && !string.IsNullOrEmpty(_viewModel.CustomTextureUri))
+            if (bgIndex == _cachedBgIndex && customUri == _cachedCustomUri)
+                return;
+
+            _cachedBgIndex = bgIndex;
+            _cachedCustomUri = customUri;
+
+            var cached = TryGetCachedBackground(bgIndex, customUri);
+            if (cached is not null)
             {
+                _bgLoadGeneration++;
+                BackgroundImage.Source = cached;
+                BackgroundImage.Visibility = Visibility.Visible;
+                return;
+            }
+
+            string? path;
+            if (bgIndex == 36 && !string.IsNullOrEmpty(customUri))
+                path = customUri;
+            else
+                path = System.IO.Path.Combine(
+                    AppContext.BaseDirectory, "Assets", "textures", $"{bgIndex}.jpg");
+
+            if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path))
+            {
+                BackgroundImage.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            int decodeWidth;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var w = ActualWidth > 0 ? ActualWidth : (Window.GetWindow(this)?.ActualWidth ?? 0);
+            var h = ActualHeight > 0 ? ActualHeight : (Window.GetWindow(this)?.ActualHeight ?? 0);
+            if (w > 0 || h > 0)
+                decodeWidth = (int)Math.Ceiling(Math.Max(w, h) * dpi.DpiScaleX);
+            else
+                decodeWidth = 800;
+
+            var generation = ++_bgLoadGeneration;
+            var capturedPath = path;
+            var capturedIndex = bgIndex;
+            var capturedCustom = customUri;
+
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                BitmapImage? bmp = null;
                 try
                 {
-                    var bmp = new BitmapImage();
+                    bmp = new BitmapImage();
                     bmp.BeginInit();
-                    bmp.UriSource = new Uri(_viewModel.CustomTextureUri, UriKind.Absolute);
+                    bmp.UriSource = new Uri(capturedPath, UriKind.Absolute);
                     bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = decodeWidth;
                     bmp.EndInit();
-                    BackgroundImage.Source = bmp;
-                    BackgroundImage.Visibility = Visibility.Visible;
+                    bmp.Freeze();
                 }
-                catch { BackgroundImage.Visibility = Visibility.Collapsed; }
-            }
-            else
-            {
-                var path = System.IO.Path.Combine(
-                    AppContext.BaseDirectory, "Assets", "textures", $"{bgIndex}.jpg");
-                if (System.IO.File.Exists(path))
+                catch { bmp = null; }
+
+                if (bmp is not null)
+                    StoreCachedBackground(capturedIndex, capturedCustom, bmp);
+
+                if (Dispatcher.HasShutdownStarted) return;
+
+                _ = Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    try
+                    if (generation != _bgLoadGeneration) return;
+
+                    if (bmp is not null)
                     {
-                        var bmp = new BitmapImage();
-                        bmp.BeginInit();
-                        bmp.UriSource = new Uri(path, UriKind.Absolute);
-                        bmp.CacheOption = BitmapCacheOption.OnLoad;
-                        bmp.EndInit();
                         BackgroundImage.Source = bmp;
                         BackgroundImage.Visibility = Visibility.Visible;
                     }
-                    catch { BackgroundImage.Visibility = Visibility.Collapsed; }
-                }
-                else BackgroundImage.Visibility = Visibility.Collapsed;
+                    else
+                    {
+                        BackgroundImage.Visibility = Visibility.Collapsed;
+                    }
+                }), DispatcherPriority.Background);
+            });
+        }
+
+        private void UpdateOverlay()
+        {
+            if (_viewModel.BgImageIndex == 0)
+            {
+                OverlayBorder.Visibility = Visibility.Collapsed;
+                return;
             }
 
             var overlayColor = _viewModel.DarkTheme
                 ? _viewModel.DarkOverlayColor
                 : _viewModel.LightOverlayColor;
-            OverlayBorder.Background = new SolidColorBrush(overlayColor)
+
+            if (OverlayBorder.Background is SolidColorBrush sb && !sb.IsFrozen)
             {
-                Opacity = _viewModel.OverlayOpacity
-            };
+                sb.Color = overlayColor;
+                sb.Opacity = _viewModel.OverlayOpacity;
+            }
+            else
+            {
+                OverlayBorder.Background = new SolidColorBrush(overlayColor)
+                {
+                    Opacity = _viewModel.OverlayOpacity,
+                };
+            }
             OverlayBorder.Visibility = Visibility.Visible;
         }
 
@@ -1757,6 +1862,11 @@ namespace FountOfHopeStudyBiblePC.Controls
             if (_viewModel.BgImageIndex != 0)
             {
                 host.Children.Add(BuildOverlayOpacityItem());
+                host.Children.Add(AppBarShared.BuildSeparator());
+            }
+            else
+            {
+                host.Children.Add(BuildBackgroundTextureItem());
                 host.Children.Add(AppBarShared.BuildSeparator());
             }
 

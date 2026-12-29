@@ -209,6 +209,61 @@ namespace FountOfHopeStudyBiblePC.Controls
                 Content = _tilesPanel,
                 Padding = new Thickness(0, 0, 0, 8),
             };
+
+            scroll.PreviewMouseWheel += (_, e) =>
+            {
+                scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta);
+                e.Handled = true;
+            };
+
+            bool clickInProgress = false;
+            bool isDragging = false;
+            Point dragStart = default;
+            double dragStartOffset = 0;
+
+            scroll.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                clickInProgress = true;
+                dragStart = e.GetPosition(scroll);
+                dragStartOffset = scroll.HorizontalOffset;
+                isDragging = false;
+            };
+
+            scroll.PreviewMouseMove += (_, e) =>
+            {
+                if (!clickInProgress) return;
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    clickInProgress = false;
+                    if (isDragging)
+                    {
+                        isDragging = false;
+                        scroll.ReleaseMouseCapture();
+                    }
+                    return;
+                }
+
+                var dx = dragStart.X - e.GetPosition(scroll).X;
+                if (!isDragging && Math.Abs(dx) > 8)
+                {
+                    isDragging = true;
+                    scroll.CaptureMouse();
+                }
+                if (isDragging)
+                    scroll.ScrollToHorizontalOffset(dragStartOffset + dx);
+            };
+
+            scroll.PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                if (isDragging)
+                {
+                    isDragging = false;
+                    scroll.ReleaseMouseCapture();
+                    e.Handled = true;
+                }
+                clickInProgress = false;
+            };
+
             content.Children.Add(scroll);
 
             BuildTiles();
@@ -640,7 +695,6 @@ namespace FountOfHopeStudyBiblePC.Controls
             return btn;
         }
 
-        // ---------- image decoding ----------
 
         private BitmapImage? LoadTexture(string filename)
         {
@@ -650,7 +704,7 @@ namespace FountOfHopeStudyBiblePC.Controls
             return LoadImageFromPath(full, decodePixelWidth: (int)(TileSize * 2));
         }
 
-        private BitmapImage? LoadImageFromPath(string path, int decodePixelWidth = 0)
+        private static BitmapImage? LoadImageFromPath(string path, int decodePixelWidth = 0)
         {
             try
             {

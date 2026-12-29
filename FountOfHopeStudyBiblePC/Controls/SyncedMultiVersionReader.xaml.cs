@@ -86,12 +86,31 @@ namespace FountOfHopeStudyBiblePC.Controls
             PreloadBoth(_primaryCurrent);
             BuildLayout();
 
-            _viewModel.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(AppViewModel.MultiViewLayout))
-                    Dispatcher.BeginInvoke(new Action(BuildLayout),
-                        DispatcherPriority.Background);
-            };
+            Loaded += OnLoaded;
+            Unloaded += OnUnloaded;
+        }
+
+        private void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        }
+
+        private void OnUnloaded(object sender, RoutedEventArgs e)
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+
+            if (_primaryView?.Scroller != null)
+                _primaryView.Scroller.ScrollChanged -= OnPrimaryScroll;
+            if (_secondaryView?.Scroller != null)
+                _secondaryView.Scroller.ScrollChanged -= OnSecondaryScroll;
+        }
+
+        private void OnViewModelPropertyChanged(object? sender,
+            System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AppViewModel.MultiViewLayout))
+                Dispatcher.BeginInvoke(new Action(BuildLayout),
+                    DispatcherPriority.Background);
         }
 
         private void PreloadBoth(PassageSelection passage)
@@ -125,7 +144,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                     list.Add(s);
                 }
 
-                foreach (var v in verses)
+                foreach (var v in verses.OrderBy(v => v.VerseNumber))
                 {
                     if (subByVerse.TryGetValue(v.VerseNumber, out var subs))
                         foreach (var s in subs)
@@ -350,12 +369,6 @@ namespace FountOfHopeStudyBiblePC.Controls
             return null;
         }
 
-        /// <summary>
-        /// Walks one level up the WPF element tree, correctly handling
-        /// ContentElement / FrameworkContentElement (e.g. <see cref="System.Windows.Documents.Run"/>)
-        /// which are not Visuals and would otherwise throw
-        /// from <see cref="VisualTreeHelper.GetParent"/>.
-        /// </summary>
         private static DependencyObject? GetSafeParent(DependencyObject current)
         {
             if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
