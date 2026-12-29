@@ -14,9 +14,7 @@ namespace FountOfHopeStudyBiblePC.Controls
         private PassageSelection _primaryCurrent;
         private PassageSelection _secondaryCurrent;
         private readonly int? _targetVerse;
-
         private int? _secondaryTargetVerse;
-
         private readonly DatabaseHelper? _databaseHelper;
         private readonly DatabaseHelper? _secondaryDatabaseHelper;
         private readonly DatabaseHelper? _subheadingsDbHelper;
@@ -36,9 +34,23 @@ namespace FountOfHopeStudyBiblePC.Controls
         private readonly int _refreshKey;
         private readonly Action<int, int, int> _onVerseCommentaryClick;
         private readonly Action _onWordHighlightAction;
+        private readonly Action? _onBack;
+        private readonly Action<Screen>? _onScreenChange;
 
         private ChapterView? _primaryView;
         private ChapterView? _secondaryView;
+        private ReaderAppBar? _primaryBar;
+        private ReaderAppBar? _secondaryBar;
+
+        // Track the WrapPane grids so we can remove only the secondary pane
+        // on secondary chapter navigation without touching the primary pane.
+        private Grid? _primaryWrap;
+        private Grid? _secondaryWrap;
+
+        // Only pass a target verse to newly-built ChapterViews on the first
+        // BuildLayout. Subsequent layout flips restore saved scroll positions
+        // instead of re-scrolling to the original target.
+        private bool _hasInitialScrollApplied;
 
         private ChapterView? _activePane;
 
@@ -65,7 +77,9 @@ namespace FountOfHopeStudyBiblePC.Controls
             DatabaseHelper? crossRefHelper,
             int refreshKey,
             Action<int, int, int> onVerseCommentaryClick,
-            Action onWordHighlightAction)
+            Action onWordHighlightAction,
+            Action? onBack = null,
+            Action<Screen>? onScreenChange = null)
         {
             InitializeComponent();
 
@@ -92,6 +106,8 @@ namespace FountOfHopeStudyBiblePC.Controls
             _refreshKey = refreshKey;
             _onVerseCommentaryClick = onVerseCommentaryClick;
             _onWordHighlightAction = onWordHighlightAction;
+            _onBack = onBack;
+            _onScreenChange = onScreenChange;
 
             Preload(_primaryCurrent, primaryLoadedVerses, databaseHelper);
             Preload(_secondaryCurrent, secondaryLoadedVerses, secondaryDatabaseHelper);
@@ -103,14 +119,10 @@ namespace FountOfHopeStudyBiblePC.Controls
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
-        {
-            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        }
+            => _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
-        {
-            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-        }
+            => _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
         private void OnViewModelPropertyChanged(object? sender,
             System.ComponentModel.PropertyChangedEventArgs e)
@@ -123,14 +135,13 @@ namespace FountOfHopeStudyBiblePC.Controls
         public void SetSecondaryPassage(PassageSelection passage)
         {
             _secondaryCurrent = passage;
-            _secondaryTargetVerse = passage.Verse; 
+            _secondaryTargetVerse = passage.Verse;
 
             Preload(passage, _secondaryLoadedVerses, _secondaryDatabaseHelper);
 
-            if (_secondaryView != null)
-                RootGrid.Children.Remove(_secondaryView);
-
-            BuildSecondaryPane();
+            // Only the secondary pane changes. Leave the primary pane alone
+            // so its scroll position and rendered content are preserved.
+            RebuildSecondaryPane();
         }
 
         private void Preload(
@@ -144,11 +155,9 @@ namespace FountOfHopeStudyBiblePC.Controls
             var content = new List<VerseContent>();
             if (db != null)
             {
-                var verses = db.GetVerses(passage.BookNumber, passage.Chapter)
-                             ?? [];
+                var verses = db.GetVerses(passage.BookNumber, passage.Chapter) ?? [];
                 var subheadings = _subheadingsDbHelper?.GetSubheadings(
-                                      passage.BookNumber, passage.Chapter)
-                                  ?? new List<Subheading>();
+                                      passage.BookNumber, passage.Chapter) ?? new List<Subheading>();
 
                 var subByVerse = new Dictionary<int, List<Subheading>>();
                 foreach (var s in subheadings)
@@ -176,9 +185,23 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void BuildLayout()
         {
+            // Capture current scroll positions before the tree is cleared so
+            // a layout flip (horizontal ↔ vertical) preserves the reader's
+            // place. On the very first build both are null and the target
+            // verse below handles initial positioning.
+            var primaryInfo = _primaryView?.GetTopVerseInfo();
+            var secondaryInfo = _secondaryView?.GetTopVerseInfo();
+
             RootGrid.Children.Clear();
             RootGrid.ColumnDefinitions.Clear();
             RootGrid.RowDefinitions.Clear();
+
+            _primaryView = null;
+            _secondaryView = null;
+            _primaryBar = null;
+            _secondaryBar = null;
+            _primaryWrap = null;
+            _secondaryWrap = null;
 
             var dividerBrush = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
 
@@ -203,11 +226,57 @@ namespace FountOfHopeStudyBiblePC.Controls
                 RootGrid.Children.Add(divider);
             }
 
-            BuildPrimaryPane();
-            BuildSecondaryPane();
+            // First build uses the initial target verses. Subsequent layout
+            // flips pass null so the new ChapterViews don't re-scroll, and
+            // RestoreScrollAfterRebuild puts them back where they were.
+            int? primaryTarget = _hasInitialScrollApplied ? null : _targetVerse;
+            int? secondaryTarget = _hasInitialScrollApplied ? null : _secondaryTargetVerse;
+
+            BuildPrimaryPane(primaryTarget);
+            BuildSecondaryPane(secondaryTarget);
+            _hasInitialScrollApplied = true;
+
+            RestoreScrollAfterRebuild(primaryInfo, secondaryInfo);
         }
 
-        private void BuildPrimaryPane()
+        private void RestoreScrollAfterRebuild(
+            (int verseIndex, double offsetFromTop)? primaryInfo,
+            (int verseIndex, double offsetFromTop)? secondaryInfo)
+        {
+            // Run at Loaded priority — after the new ChapterViews have
+            // finished their layout pass — then scroll each back to the
+            // offset that was captured before the tree was cleared.
+            if (primaryInfo is { } p)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _primaryView?.ScrollToVerseOffset(p.verseIndex, p.offsetFromTop);
+                }), DispatcherPriority.Loaded);
+            }
+            if (secondaryInfo is { } s)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _secondaryView?.ScrollToVerseOffset(s.verseIndex, s.offsetFromTop);
+                }), DispatcherPriority.Loaded);
+            }
+        }
+
+        private void RebuildSecondaryPane()
+        {
+            if (_secondaryWrap != null)
+            {
+                RootGrid.Children.Remove(_secondaryWrap);
+                _secondaryWrap = null;
+            }
+            _secondaryView = null;
+            _secondaryBar = null;
+
+            // Fresh target verse for the newly displayed secondary chapter.
+            BuildSecondaryPane(_secondaryTargetVerse);
+        }
+
+        private void BuildPrimaryPane(int? targetVerse)
         {
             var pk = (_primaryCurrent.BookNumber, _primaryCurrent.Chapter);
             _primaryLoadedVerses.TryGetValue(pk, out var content);
@@ -218,7 +287,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                 content: content,
                 viewModel: _viewModel,
                 isCurrentPage: true,
-                targetVerse: _targetVerse,
+                targetVerse: targetVerse,
                 versionAbbr: _viewModel.CurrentVersionAbbr,
                 isPrimary: true,
                 databaseHelper: _databaseHelper,
@@ -238,13 +307,24 @@ namespace FountOfHopeStudyBiblePC.Controls
                 markerColor: _viewModel.WordMarkerColor,
                 onPassageChange: _onPrimaryPassageChange);
 
-            if (_viewModel.MultiViewLayout == "horizontal") Grid.SetColumn(_primaryView, 0);
-            else Grid.SetRow(_primaryView, 0);
+            _primaryBar = new ReaderAppBar(_viewModel, ReaderAppBarPane.Primary);
+            _primaryBar.UpdatePassage(_primaryCurrent, _viewModel.CurrentVersionAbbr);
+            _primaryBar.BibleIconClicked += () => _viewModel.ShowNavigationModal = true;
+            _primaryBar.VersionClicked += () => _viewModel.ShowPrimaryVersionDropdown = true;
+            _primaryBar.ThemeToggled += () => _viewModel.DarkTheme = !_viewModel.DarkTheme;
+            _primaryBar.ColorLensClicked += () => _viewModel.ShowColorThemeDialog = true;
+            _primaryBar.BackRequested += () => _onBack?.Invoke();
+            _primaryBar.ScreenRequested += screen => _onScreenChange?.Invoke(screen);
+            _primaryBar.PassageChangeRequested += _onPrimaryPassageChange;
 
-            RootGrid.Children.Add(_primaryView);
+            var pane = WrapPane(_primaryBar, _primaryView);
+            if (_viewModel.MultiViewLayout == "horizontal") Grid.SetColumn(pane, 0);
+            else Grid.SetRow(pane, 0);
+            _primaryWrap = pane;
+            RootGrid.Children.Add(pane);
         }
 
-        private void BuildSecondaryPane()
+        private void BuildSecondaryPane(int? targetVerse)
         {
             var sk = (_secondaryCurrent.BookNumber, _secondaryCurrent.Chapter);
             _secondaryLoadedVerses.TryGetValue(sk, out var content);
@@ -255,7 +335,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                 content: content,
                 viewModel: _viewModel,
                 isCurrentPage: true,
-                targetVerse: _secondaryTargetVerse,
+                targetVerse: targetVerse,
                 versionAbbr: _viewModel.SecondaryVersionAbbr,
                 isPrimary: false,
                 databaseHelper: _secondaryDatabaseHelper,
@@ -275,20 +355,37 @@ namespace FountOfHopeStudyBiblePC.Controls
                 markerColor: _viewModel.WordMarkerColor,
                 onPassageChange: _onSecondaryPassageChange);
 
-            if (_viewModel.MultiViewLayout == "horizontal") Grid.SetColumn(_secondaryView, 2);
-            else Grid.SetRow(_secondaryView, 2);
+            _secondaryBar = new ReaderAppBar(_viewModel, ReaderAppBarPane.Secondary);
+            _secondaryBar.UpdatePassage(_secondaryCurrent, _viewModel.SecondaryVersionAbbr);
+            _secondaryBar.BibleIconClicked += () => _viewModel.ShowSecondaryNavigationModal = true;
+            _secondaryBar.VersionClicked += () => _viewModel.ShowSecondaryVersionDropdown = true;
+            _secondaryBar.PassageChangeRequested += _onSecondaryPassageChange;
 
-            RootGrid.Children.Add(_secondaryView);
+            var pane = WrapPane(_secondaryBar, _secondaryView);
+            if (_viewModel.MultiViewLayout == "horizontal") Grid.SetColumn(pane, 2);
+            else Grid.SetRow(pane, 2);
+            _secondaryWrap = pane;
+            RootGrid.Children.Add(pane);
+        }
+
+        private static Grid WrapPane(FrameworkElement appBar, FrameworkElement content)
+        {
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Grid.SetRow(appBar, 0);
+            grid.Children.Add(appBar);
+            Grid.SetRow(content, 1);
+            grid.Children.Add(content);
+            return grid;
         }
 
         public bool BeginWordDrag(Point positionInHost)
         {
             var pane = FindPaneAt(positionInHost);
             if (pane == null) return false;
-
             var local = this.TranslatePoint(positionInHost, pane);
             if (!pane.BeginWordDrag(local)) return false;
-
             _activePane = pane;
             return true;
         }
@@ -296,8 +393,7 @@ namespace FountOfHopeStudyBiblePC.Controls
         public void UpdateWordDrag(Point positionInHost)
         {
             if (_activePane == null) return;
-            var local = this.TranslatePoint(positionInHost, _activePane);
-            _activePane.UpdateWordDrag(local);
+            _activePane.UpdateWordDrag(this.TranslatePoint(positionInHost, _activePane));
         }
 
         public void CommitWordDrag()
@@ -330,13 +426,8 @@ namespace FountOfHopeStudyBiblePC.Controls
         {
             if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
                 return VisualTreeHelper.GetParent(current);
-
-            if (current is FrameworkContentElement fce)
-                return fce.Parent;
-
-            if (current is ContentElement ce)
-                return ContentOperations.GetParent(ce);
-
+            if (current is FrameworkContentElement fce) return fce.Parent;
+            if (current is ContentElement ce) return ContentOperations.GetParent(ce);
             return null;
         }
     }

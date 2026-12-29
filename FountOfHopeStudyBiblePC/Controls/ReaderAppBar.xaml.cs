@@ -12,16 +12,21 @@ using MahApps.Metro.IconPacks;
 
 namespace FountOfHopeStudyBiblePC.Controls
 {
+    public enum ReaderAppBarPane { Primary, Secondary }
+
     public partial class ReaderAppBar : UserControl
     {
         private const double IconButtonSize = 35;
         private const double LandscapeHeight = 40;
         private const double PortraitHeight = 80;
+        private const double NarrowWidthThreshold = 500;
+
         private readonly AppViewModel _viewModel;
+        private readonly ReaderAppBarPane _pane;
         private PassageSelection? _currentPassage;
-        private string _currentVersionAbbr = "Bible";
 
         public event Action? BibleIconClicked;
+        public event Action? VersionClicked;
         public event Action? ThemeToggled;
         public event Action? ColorLensClicked;
         public event Action? BackRequested;
@@ -29,6 +34,7 @@ namespace FountOfHopeStudyBiblePC.Controls
         public event Action<PassageSelection>? PassageChangeRequested;
 
         private PackIconMaterial? _themeIcon;
+        private PackIconMaterial? _syncIcon;
 
         private PackIconMaterial? _menuIcon;
         private RotateTransform? _menuRotation;
@@ -40,11 +46,17 @@ namespace FountOfHopeStudyBiblePC.Controls
         private Popup? _layoutPopup;
 
         private bool? _lastIsLandscape;
+        private bool? _lastIsNarrow;
 
-        public ReaderAppBar(AppViewModel viewModel)
+        public ReaderAppBar(AppViewModel viewModel,
+            ReaderAppBarPane pane = ReaderAppBarPane.Primary)
         {
             _viewModel = viewModel;
+            _pane = pane;
             InitializeComponent();
+
+            if (_pane == ReaderAppBarPane.Secondary)
+                BackButton.Visibility = Visibility.Collapsed;
 
             BackButton.Template = AppBarShared.BuildCircleButtonTemplate(IconButtonSize / 2);
             BackIcon.Foreground = Brushes.White;
@@ -56,7 +68,12 @@ namespace FountOfHopeStudyBiblePC.Controls
 
             SizeChanged += (_, __) =>
             {
-                if (ApplyOrientationLayout())
+                var orientationChanged = ApplyOrientationLayout();
+                var isNarrow = IsNarrow;
+                var narrowChanged = _lastIsNarrow != isNarrow;
+                _lastIsNarrow = isNarrow;
+
+                if (orientationChanged || narrowChanged)
                     BuildActions();
             };
 
@@ -80,7 +97,6 @@ namespace FountOfHopeStudyBiblePC.Controls
         public void UpdatePassage(PassageSelection passage, string versionAbbr)
         {
             _currentPassage = passage;
-            _currentVersionAbbr = versionAbbr;
             BookText.Text = passage.BookName;
             ChapterText.Text = $" {passage.Chapter}";
             VersionText.Text = versionAbbr;
@@ -94,7 +110,10 @@ namespace FountOfHopeStudyBiblePC.Controls
         }
 
         public void SetBackVisible(bool visible)
-            => BackButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        {
+            if (_pane == ReaderAppBarPane.Secondary) return;
+            BackButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         private void OnViewModelPropertyChanged(object? sender,
             System.ComponentModel.PropertyChangedEventArgs e)
@@ -110,7 +129,8 @@ namespace FountOfHopeStudyBiblePC.Controls
                     ApplyGradientBackground();
                     break;
                 case nameof(AppViewModel.HeaderButtonsColor):
-                    BackIcon.Foreground = new SolidColorBrush(_viewModel.HeaderButtonsColor);
+                    if (_pane == ReaderAppBarPane.Primary)
+                        BackIcon.Foreground = new SolidColorBrush(_viewModel.HeaderButtonsColor);
                     UpdateTitleForegrounds();
                     ApplyTitleButtonStyles();
                     BuildActions();
@@ -121,6 +141,12 @@ namespace FountOfHopeStudyBiblePC.Controls
                     UpdateTitleVisibility();
                     ApplyTitleButtonStyles();
                     break;
+                case nameof(AppViewModel.ScrollSync):
+                    if (_syncIcon is not null)
+                        _syncIcon.Kind = _viewModel.ScrollSync
+                            ? PackIconMaterialKind.LinkVariant
+                            : PackIconMaterialKind.LinkVariantOff;
+                    break;
                 case nameof(AppViewModel.IsDictionaryMode):
                     if (_menuPopup is { IsOpen: true })
                         _menuPopup.Child = BuildReaderMenuContent;
@@ -129,6 +155,7 @@ namespace FountOfHopeStudyBiblePC.Controls
         }
 
         private bool IsLandscape => ActualWidth > ActualHeight;
+        private bool IsNarrow => ActualWidth > 0 && ActualWidth < NarrowWidthThreshold;
 
         private bool ApplyOrientationLayout()
         {
@@ -178,10 +205,9 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private void UpdateTitleVisibility()
         {
-            // In MultiVersion the per-pane InlineHeader shows book/version AND
-            // the chapter-cycle chevrons; in single-version the app bar is the
-            // only header, so it shows book/version/chevrons.
-            var v = _viewModel.MultiVersion ? Visibility.Collapsed : Visibility.Visible;
+            // Title row (book / chapter / version / prev / next) is always
+            // shown — each pane's app bar owns its own copy.
+            var v = Visibility.Visible;
             BookChapterButton.Visibility = v;
             VersionButton.Visibility = v;
             PrevChapterButton.Visibility = v;
@@ -205,14 +231,31 @@ namespace FountOfHopeStudyBiblePC.Controls
             if (_layoutPopup is { IsOpen: true }) _layoutPopup.IsOpen = false;
             ActionsPanel.Children.Clear();
 
+            // Secondary pane has no action buttons.
+            if (_pane == ReaderAppBarPane.Secondary)
+            {
+                _themeIcon = null;
+                _syncIcon = null;
+                UpdateTitleMargin();
+                return;
+            }
+
+            // Narrow mode: only Menu button visible. Theme / color / sync /
+            // layout / nav all live inside the menu popup content.
+            if (IsNarrow)
+            {
+                _themeIcon = null;
+                _syncIcon = null;
+                ActionsPanel.Children.Add(BuildMenuButton());
+                UpdateTitleMargin();
+                return;
+            }
+
             var isLandscape = IsLandscape;
+            var isMulti = _viewModel.MultiVersion;
 
-            // Nav row: shown in any multi-version layout, and in landscape single-version.
-            bool showNavRow = _viewModel.MultiVersion || isLandscape;
-
-            // Theme row: shown in every single-version layout, and in every portrait
-            // multi-version layout (i.e. any config that is not landscape multi-version).
-            bool showThemeRow = !_viewModel.MultiVersion || !isLandscape;
+            bool showNavRow = isMulti || isLandscape;
+            bool showThemeRow = !isMulti || !isLandscape;
 
             if (showNavRow)
             {
@@ -270,17 +313,70 @@ namespace FountOfHopeStudyBiblePC.Controls
                 _themeIcon = null;
             }
 
+            if (isMulti)
+                ActionsPanel.Children.Add(BuildScrollSyncButton());
+
             ActionsPanel.Children.Add(BuildLayoutButton());
             ActionsPanel.Children.Add(BuildMenuButton());
+
+            UpdateTitleMargin();
+        }
+
+        private void UpdateTitleMargin()
+        {
+            // Measure the actions panel so the title row's right margin
+            // matches its actual width. When narrow, the actions panel is
+            // just the menu button, so the title row gets much more room.
+            ActionsPanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var actionsWidth = ActionsPanel.DesiredSize.Width;
+            if (double.IsNaN(actionsWidth) || actionsWidth <= 0)
+                actionsWidth = IconButtonSize + 8;
+            TitleRow.Margin = new Thickness(40, 0, actionsWidth + 8, 0);
         }
 
         private Button BuildIconButton(
-             PackIconMaterialKind kind, string tooltip, double iconScale, Action onClick)
+            PackIconMaterialKind kind, string tooltip, double iconScale, Action onClick)
         {
             var fg = new SolidColorBrush(_viewModel.HeaderButtonsColor);
             return AppBarShared.BuildIconButton(
                 kind, tooltip, IconButtonSize, IconButtonSize * iconScale,
                 onClick, null, fg);
+        }
+
+        private Button BuildScrollSyncButton()
+        {
+            var btn = new Button
+            {
+                Width = IconButtonSize,
+                Height = IconButtonSize,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = _viewModel.ScrollSync ? "Scroll Sync On" : "Scroll Sync Off",
+                Template = AppBarShared.BuildCircleButtonTemplate(IconButtonSize / 2),
+            };
+
+            var icon = new PackIconMaterial
+            {
+                Kind = _viewModel.ScrollSync
+                    ? PackIconMaterialKind.LinkVariant
+                    : PackIconMaterialKind.LinkVariantOff,
+                Width = IconButtonSize * 0.6,
+                Height = IconButtonSize * 0.6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(_viewModel.HeaderButtonsColor),
+            };
+            _syncIcon = icon;
+            btn.Content = icon;
+
+            btn.Click += (_, _) =>
+            {
+                _viewModel.ScrollSync = !_viewModel.ScrollSync;
+                btn.ToolTip = _viewModel.ScrollSync ? "Scroll Sync On" : "Scroll Sync Off";
+            };
+
+            return btn;
         }
 
         private Button BuildLayoutButton()
@@ -366,12 +462,10 @@ namespace FountOfHopeStudyBiblePC.Controls
         private void OnLayoutWindowMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (_layoutPopup is null || !_layoutPopup.IsOpen) return;
-
             var source = e.OriginalSource as DependencyObject;
             if (_layoutPopup.PlacementTarget is UIElement pt &&
                 (ReferenceEquals(source, pt) || VisualTreeHelpers.IsDescendantOf(source, pt)))
                 return;
-
             _layoutPopup.IsOpen = false;
         }
 
@@ -397,8 +491,6 @@ namespace FountOfHopeStudyBiblePC.Controls
             var bg = _viewModel.DarkTheme
                 ? _viewModel.DarkModalBackgroundColor
                 : _viewModel.LightModalBackgroundColor;
-            var fg = AppBarShared.MenuForegroundBrush(_viewModel.DarkTheme);
-            var primary = ThemeManager.PrimaryColor;
 
             var container = new Border
             {
@@ -420,8 +512,22 @@ namespace FountOfHopeStudyBiblePC.Controls
             };
 
             var stack = new StackPanel { Margin = new Thickness(4) };
+            BuildLayoutMenuItems(stack);
+            container.Child = stack;
+            return container;
+        }
 
-            stack.Children.Add(new Border
+        /// <summary>
+        /// Adds the layout picker rows (Single / Horizontal / Vertical and,
+        /// when multi-version is active, the Square Aspect Ratio toggle) to
+        /// a host panel. Reused by both the layout popup and the main menu.
+        /// </summary>
+        private void BuildLayoutMenuItems(Panel host)
+        {
+            var fg = AppBarShared.MenuForegroundBrush(_viewModel.DarkTheme);
+            var primary = ThemeManager.PrimaryColor;
+
+            host.Children.Add(new Border
             {
                 Height = 25,
                 Child = new TextBlock
@@ -434,7 +540,6 @@ namespace FountOfHopeStudyBiblePC.Controls
                     TextAlignment = TextAlignment.Center,
                 },
             });
-            stack.Children.Add(AppBarShared.BuildSeparator());
 
             var layouts = new (string Title, PackIconMaterialKind Icon, double Rotate)[]
             {
@@ -467,7 +572,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                 }
 
                 var capturedTitle = title;
-                stack.Children.Add(AppBarShared.BuildMenuRow(
+                host.Children.Add(AppBarShared.BuildMenuRow(
                     label: title,
                     icon: icon,
                     onClick: () =>
@@ -489,6 +594,7 @@ namespace FountOfHopeStudyBiblePC.Controls
                                 break;
                         }
                         _layoutPopup?.IsOpen = false;
+                        _menuPopup?.IsOpen = false;
                     },
                     foreground: fg,
                     isActive: isActive,
@@ -497,13 +603,10 @@ namespace FountOfHopeStudyBiblePC.Controls
 
             if (_viewModel.MultiVersion)
             {
-                stack.Children.Add(AppBarShared.BuildSeparator());
-
                 var rowGrid = new Grid();
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition
                 { Width = new GridLength(1, GridUnitType.Star) });
-                rowGrid.ColumnDefinitions.Add(new ColumnDefinition
-                { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var label = new TextBlock
                 {
@@ -543,11 +646,8 @@ namespace FountOfHopeStudyBiblePC.Controls
                     check.IsChecked = _viewModel.SquareAspectViews;
                 };
 
-                stack.Children.Add(row);
+                host.Children.Add(row);
             }
-
-            container.Child = stack;
-            return container;
         }
 
         private Button BuildMenuButton()
@@ -636,12 +736,10 @@ namespace FountOfHopeStudyBiblePC.Controls
         private void OnWindowMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (_menuPopup is null || !_menuPopup.IsOpen) return;
-
             var source = e.OriginalSource as DependencyObject;
             if (_menuPopup.PlacementTarget is UIElement pt &&
                 (ReferenceEquals(source, pt) || VisualTreeHelpers.IsDescendantOf(source, pt)))
                 return;
-
             _menuPopup.IsOpen = false;
         }
 
@@ -717,6 +815,7 @@ namespace FountOfHopeStudyBiblePC.Controls
 
                     var leftColumn = new StackPanel { Margin = new Thickness(4) };
                     BuildCommonScreenItems(leftColumn);
+                    BuildThemeAndLayoutSection(leftColumn);
                     if (_viewModel.BgImageIndex != 0)
                         leftColumn.Children.Add(BuildBackgroundTextureItem());
                     Grid.SetColumn(leftColumn, 0);
@@ -741,6 +840,8 @@ namespace FountOfHopeStudyBiblePC.Controls
                 else
                 {
                     var stack = new StackPanel { Margin = new Thickness(4) };
+                    BuildCommonScreenItems(stack);
+                    BuildThemeAndLayoutSection(stack);
                     BuildCommonItems(stack);
                     container.Child = stack;
                 }
@@ -781,10 +882,90 @@ namespace FountOfHopeStudyBiblePC.Controls
             }
         }
 
+        /// <summary>
+        /// Adds Theme toggle, Color scheme, Scroll sync (multi only) and the
+        /// Layout picker to the menu. These used to be action-bar buttons —
+        /// they now live in the menu so narrow mode can hide the buttons and
+        /// still give the user access.
+        /// </summary>
+        private void BuildThemeAndLayoutSection(Panel host)
+        {
+            host.Children.Add(AppBarShared.BuildSeparator());
+            host.Children.Add(BuildThemeToggleItem());
+            host.Children.Add(BuildColorSchemeItem());
+            if (_viewModel.MultiVersion)
+                host.Children.Add(BuildScrollSyncItem());
+            BuildLayoutMenuItems(host);
+        }
+
+        private Border BuildThemeToggleItem()
+        {
+            var fg = AppBarShared.MenuForegroundBrush(_viewModel.DarkTheme);
+            var icon = new PackIconMaterial
+            {
+                Kind = _viewModel.DarkTheme
+                    ? PackIconMaterialKind.Brightness6
+                    : PackIconMaterialKind.Brightness2,
+                Width = 16,
+                Height = 16,
+                Foreground = fg,
+            };
+            return AppBarShared.BuildMenuRow(
+                _viewModel.DarkTheme ? "Light Theme" : "Dark Theme",
+                icon,
+                () =>
+                {
+                    _menuPopup?.IsOpen = false;
+                    ThemeToggled?.Invoke();
+                },
+                fg,
+                isDarkTheme: _viewModel.DarkTheme);
+        }
+
+        private Border BuildColorSchemeItem()
+        {
+            var fg = AppBarShared.MenuForegroundBrush(_viewModel.DarkTheme);
+            var icon = new PackIconMaterial
+            {
+                Kind = PackIconMaterialKind.Palette,
+                Width = 16,
+                Height = 16,
+                Foreground = fg,
+            };
+            return AppBarShared.BuildMenuRow(
+                "Color Scheme",
+                icon,
+                () =>
+                {
+                    _menuPopup?.IsOpen = false;
+                    ColorLensClicked?.Invoke();
+                },
+                fg,
+                isDarkTheme: _viewModel.DarkTheme);
+        }
+
+        private Border BuildScrollSyncItem()
+        {
+            var fg = AppBarShared.MenuForegroundBrush(_viewModel.DarkTheme);
+            var icon = new PackIconMaterial
+            {
+                Kind = _viewModel.ScrollSync
+                    ? PackIconMaterialKind.LinkVariant
+                    : PackIconMaterialKind.LinkVariantOff,
+                Width = 16,
+                Height = 16,
+                Foreground = fg,
+            };
+            return AppBarShared.BuildMenuRow(
+                _viewModel.ScrollSync ? "Scroll Sync On" : "Scroll Sync Off",
+                icon,
+                () => _viewModel.ScrollSync = !_viewModel.ScrollSync,
+                fg,
+                isDarkTheme: _viewModel.DarkTheme);
+        }
+
         private void BuildCommonItems(Panel host)
         {
-            BuildCommonScreenItems(host);
-
             host.Children.Add(AppBarShared.BuildSeparator());
             host.Children.Add(BuildBackgroundTextureItem());
             host.Children.Add(AppBarShared.BuildSeparator());
@@ -1089,9 +1270,7 @@ namespace FountOfHopeStudyBiblePC.Controls
             => BibleIconClicked?.Invoke();
 
         private void VersionButton_Click(object sender, RoutedEventArgs e)
-        {
-            _viewModel.ShowPrimaryVersionDropdown = true;
-        }
+            => VersionClicked?.Invoke();
 
         private void PrevChapterButton_Click(object sender, RoutedEventArgs e)
             => NavigateChapter(-1);

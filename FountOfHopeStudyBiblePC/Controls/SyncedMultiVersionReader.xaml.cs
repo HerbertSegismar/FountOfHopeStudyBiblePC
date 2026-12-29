@@ -31,9 +31,13 @@ namespace FountOfHopeStudyBiblePC.Controls
         private readonly int _refreshKey;
         private readonly Action<int, int, int> _onVerseCommentaryClick;
         private readonly Action _onWordHighlightAction;
+        private readonly Action? _onBack;
+        private readonly Action<Screen>? _onScreenChange;
 
         private ChapterView? _primaryView;
         private ChapterView? _secondaryView;
+        private ReaderAppBar? _primaryBar;
+        private ReaderAppBar? _secondaryBar;
         private bool _isSyncing;
 
         private ChapterView? _activePane;
@@ -58,7 +62,9 @@ namespace FountOfHopeStudyBiblePC.Controls
             DatabaseHelper? crossRefHelper,
             int refreshKey,
             Action<int, int, int> onVerseCommentaryClick,
-            Action onWordHighlightAction)
+            Action onWordHighlightAction,
+            Action? onBack = null,
+            Action<Screen>? onScreenChange = null)
         {
             InitializeComponent();
 
@@ -82,6 +88,8 @@ namespace FountOfHopeStudyBiblePC.Controls
             _refreshKey = refreshKey;
             _onVerseCommentaryClick = onVerseCommentaryClick;
             _onWordHighlightAction = onWordHighlightAction;
+            _onBack = onBack;
+            _onScreenChange = onScreenChange;
 
             PreloadBoth(_primaryCurrent);
             BuildLayout();
@@ -91,9 +99,7 @@ namespace FountOfHopeStudyBiblePC.Controls
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
-        {
-            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        }
+            => _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
@@ -130,11 +136,9 @@ namespace FountOfHopeStudyBiblePC.Controls
             var content = new List<VerseContent>();
             if (db != null)
             {
-                var verses = db.GetVerses(passage.BookNumber, passage.Chapter)
-                             ?? [];
+                var verses = db.GetVerses(passage.BookNumber, passage.Chapter) ?? [];
                 var subheadings = _subheadingsDbHelper?.GetSubheadings(
-                                      passage.BookNumber, passage.Chapter)
-                                  ?? [];
+                                      passage.BookNumber, passage.Chapter) ?? [];
 
                 var subByVerse = new Dictionary<int, List<Subheading>>();
                 foreach (var s in subheadings)
@@ -178,8 +182,7 @@ namespace FountOfHopeStudyBiblePC.Controls
             primaryContent ??= [];
             secondaryContent ??= [];
 
-            var dividerBrush = new SolidColorBrush(
-                Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+            var dividerBrush = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
 
             _primaryView = new ChapterView(
                 passage: _primaryCurrent,
@@ -231,21 +234,27 @@ namespace FountOfHopeStudyBiblePC.Controls
                 markerColor: _viewModel.WordMarkerColor,
                 onPassageChange: _onPassageChange);
 
+            _primaryBar = BuildAppBar(ReaderAppBarPane.Primary);
+            _secondaryBar = BuildAppBar(ReaderAppBarPane.Secondary);
+
+            var primaryPane = WrapPane(_primaryBar, _primaryView);
+            var secondaryPane = WrapPane(_secondaryBar, _secondaryView);
+
             if (_viewModel.MultiViewLayout == "horizontal")
             {
                 RootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 RootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
                 RootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-                Grid.SetColumn(_primaryView, 0);
-                Grid.SetColumn(_secondaryView, 2);
+                Grid.SetColumn(primaryPane, 0);
+                Grid.SetColumn(secondaryPane, 2);
 
                 var divider = new Border { Background = dividerBrush };
                 Grid.SetColumn(divider, 1);
 
-                RootGrid.Children.Add(_primaryView);
+                RootGrid.Children.Add(primaryPane);
                 RootGrid.Children.Add(divider);
-                RootGrid.Children.Add(_secondaryView);
+                RootGrid.Children.Add(secondaryPane);
             }
             else
             {
@@ -253,18 +262,58 @@ namespace FountOfHopeStudyBiblePC.Controls
                 RootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
                 RootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-                Grid.SetRow(_primaryView, 0);
-                Grid.SetRow(_secondaryView, 2);
+                Grid.SetRow(primaryPane, 0);
+                Grid.SetRow(secondaryPane, 2);
 
                 var divider = new Border { Background = dividerBrush };
                 Grid.SetRow(divider, 1);
 
-                RootGrid.Children.Add(_primaryView);
+                RootGrid.Children.Add(primaryPane);
                 RootGrid.Children.Add(divider);
-                RootGrid.Children.Add(_secondaryView);
+                RootGrid.Children.Add(secondaryPane);
             }
 
             WireScrollSync();
+        }
+
+        private ReaderAppBar BuildAppBar(ReaderAppBarPane pane)
+        {
+            var bar = new ReaderAppBar(_viewModel, pane);
+
+            if (pane == ReaderAppBarPane.Primary)
+            {
+                bar.UpdatePassage(_primaryCurrent, _viewModel.CurrentVersionAbbr);
+                bar.BibleIconClicked += () => _viewModel.ShowNavigationModal = true;
+                bar.VersionClicked += () => _viewModel.ShowPrimaryVersionDropdown = true;
+                bar.ThemeToggled += () => _viewModel.DarkTheme = !_viewModel.DarkTheme;
+                bar.ColorLensClicked += () => _viewModel.ShowColorThemeDialog = true;
+                bar.BackRequested += () => _onBack?.Invoke();
+                bar.ScreenRequested += screen => _onScreenChange?.Invoke(screen);
+                bar.PassageChangeRequested += _onPassageChange;
+            }
+            else
+            {
+                bar.UpdatePassage(_primaryCurrent, _viewModel.SecondaryVersionAbbr);
+                // Synced: secondary's book/chapter opens the primary navigation
+                // modal since both panes share the same passage.
+                bar.BibleIconClicked += () => _viewModel.ShowNavigationModal = true;
+                bar.VersionClicked += () => _viewModel.ShowSecondaryVersionDropdown = true;
+                bar.PassageChangeRequested += _onPassageChange;
+            }
+
+            return bar;
+        }
+
+        private static Grid WrapPane(FrameworkElement appBar, FrameworkElement content)
+        {
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Grid.SetRow(appBar, 0);
+            grid.Children.Add(appBar);
+            Grid.SetRow(content, 1);
+            grid.Children.Add(content);
+            return grid;
         }
 
         private void WireScrollSync()
@@ -283,15 +332,8 @@ namespace FountOfHopeStudyBiblePC.Controls
             if (e.VerticalChange == 0 && e.ExtentHeightChange == 0) return;
 
             _isSyncing = true;
-            try
-            {
-                SyncScroll(_primaryView, _secondaryView);
-            }
-            finally
-            {
-                Dispatcher.BeginInvoke(new Action(() => _isSyncing = false),
-                    DispatcherPriority.Background);
-            }
+            try { SyncScroll(_primaryView, _secondaryView); }
+            finally { Dispatcher.BeginInvoke(new Action(() => _isSyncing = false), DispatcherPriority.Background); }
         }
 
         private void OnSecondaryScroll(object sender, ScrollChangedEventArgs e)
@@ -302,24 +344,15 @@ namespace FountOfHopeStudyBiblePC.Controls
             if (e.VerticalChange == 0 && e.ExtentHeightChange == 0) return;
 
             _isSyncing = true;
-            try
-            {
-                SyncScroll(_secondaryView, _primaryView);
-            }
-            finally
-            {
-                Dispatcher.BeginInvoke(new Action(() => _isSyncing = false),
-                    DispatcherPriority.Background);
-            }
+            try { SyncScroll(_secondaryView, _primaryView); }
+            finally { Dispatcher.BeginInvoke(new Action(() => _isSyncing = false), DispatcherPriority.Background); }
         }
 
         private static void SyncScroll(ChapterView? from, ChapterView? to)
         {
             if (from == null || to == null) return;
-
             var info = from.GetTopVerseInfo();
             if (info == null) return;
-
             to.ScrollToVerseOffset(info.Value.verseIndex, info.Value.offsetFromTop);
         }
 
@@ -327,10 +360,8 @@ namespace FountOfHopeStudyBiblePC.Controls
         {
             var pane = FindPaneAt(positionInHost);
             if (pane == null) return false;
-
             var local = TranslatePoint(positionInHost, pane);
             if (!pane.BeginWordDrag(local)) return false;
-
             _activePane = pane;
             return true;
         }
@@ -338,8 +369,7 @@ namespace FountOfHopeStudyBiblePC.Controls
         public void UpdateWordDrag(Point positionInHost)
         {
             if (_activePane == null) return;
-            var local = TranslatePoint(positionInHost, _activePane);
-            _activePane.UpdateWordDrag(local);
+            _activePane.UpdateWordDrag(TranslatePoint(positionInHost, _activePane));
         }
 
         public void CommitWordDrag()
@@ -373,13 +403,8 @@ namespace FountOfHopeStudyBiblePC.Controls
         {
             if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
                 return VisualTreeHelper.GetParent(current);
-
-            if (current is FrameworkContentElement fce)
-                return fce.Parent;
-
-            if (current is ContentElement ce)
-                return ContentOperations.GetParent(ce);
-
+            if (current is FrameworkContentElement fce) return fce.Parent;
+            if (current is ContentElement ce) return ContentOperations.GetParent(ce);
             return null;
         }
     }

@@ -46,7 +46,8 @@ namespace FountOfHopeStudyBiblePC
             NavigateToCurrentScreen();
         }
 
-        private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        private void OnViewModelPropertyChanged(object? sender,
+            System.ComponentModel.PropertyChangedEventArgs e)
         {
             switch (e.PropertyName)
             {
@@ -56,6 +57,14 @@ namespace FountOfHopeStudyBiblePC
 
                 case nameof(AppViewModel.CurrentVersionAbbr):
                 case nameof(AppViewModel.SecondaryVersionAbbr):
+                    UpdateAppBar();
+                    break;
+
+                // Multi-version changes the outer app bar: it's hidden when
+                // the reader is showing, because each pane owns its own
+                // ReaderAppBar. Without this case the outer app bar would stay
+                // visible alongside the per-pane ones.
+                case nameof(AppViewModel.MultiVersion):
                     UpdateAppBar();
                     break;
 
@@ -203,7 +212,8 @@ namespace FountOfHopeStudyBiblePC
                 _databaseHelper?.Dispose();
                 _databaseHelper = new DatabaseHelper(_viewModel.CurrentDbName);
 
-                if (_viewModel.NavigationStack.Count > 0 && _viewModel.NavigationStack[^1] is Screen.Reader)
+                if (_viewModel.NavigationStack.Count > 0 &&
+                    _viewModel.NavigationStack[^1] is Screen.Reader)
                     NavigateToCurrentScreen();
             }
             catch { }
@@ -222,11 +232,21 @@ namespace FountOfHopeStudyBiblePC
 
             if (current is Screen.Reader r)
             {
-                var appBar = new ReaderAppBar(_viewModel);
+                if (_viewModel.MultiVersion)
+                {
+                    // Multi-version readers own their own per-pane app bars.
+                    // Blank the top-level host so we don't end up with a
+                    // redundant third bar above them.
+                    AppBarHost.Content = null;
+                    return;
+                }
+
+                var appBar = new ReaderAppBar(_viewModel, ReaderAppBarPane.Primary);
                 appBar.UpdatePassage(r.Passage ?? _viewModel.PrimaryPassage, _viewModel.CurrentVersionAbbr);
                 appBar.SetBackVisible(hasBack);
 
                 appBar.BibleIconClicked += () => _viewModel.ShowNavigationModal = true;
+                appBar.VersionClicked += () => _viewModel.ShowPrimaryVersionDropdown = true;
                 appBar.ThemeToggled += () => _viewModel.DarkTheme = !_viewModel.DarkTheme;
                 appBar.ColorLensClicked += () => _viewModel.ShowColorThemeDialog = true;
                 appBar.BackRequested += () => { _viewModel.GoBack(); NavigateToCurrentScreen(); };
@@ -283,7 +303,8 @@ namespace FountOfHopeStudyBiblePC
                     isSecondary: false,
                     onVersionSelected: file =>
                     {
-                        _viewModel.CurrentVersionAbbr = BibleVersionUtils.VersionMap.GetValueOrDefault(file, "Bible");
+                        _viewModel.CurrentVersionAbbr =
+                            BibleVersionUtils.VersionMap.GetValueOrDefault(file, "Bible");
                         _viewModel.CurrentDbName = file;
                     },
                     onDismiss: () => { })
@@ -302,7 +323,8 @@ namespace FountOfHopeStudyBiblePC
                     isSecondary: true,
                     onVersionSelected: file =>
                     {
-                        _viewModel.SecondaryVersionAbbr = BibleVersionUtils.VersionMap.GetValueOrDefault(file, "Bible");
+                        _viewModel.SecondaryVersionAbbr =
+                            BibleVersionUtils.VersionMap.GetValueOrDefault(file, "Bible");
                         _viewModel.SecondaryDbName = file;
                     },
                     onDismiss: () => { })
@@ -369,7 +391,8 @@ namespace FountOfHopeStudyBiblePC
         {
             if (uri == null) return;
 
-            if (_viewModel.NavigationStack.Count == 0 || _viewModel.NavigationStack[^1] is not Screen.Animator)
+            if (_viewModel.NavigationStack.Count == 0 ||
+                _viewModel.NavigationStack[^1] is not Screen.Animator)
                 _viewModel.NavigateTo(new Screen.Animator());
 
             _animatorTemplateUri = uri;
@@ -498,13 +521,15 @@ namespace FountOfHopeStudyBiblePC
                         _prefs.Set(PrefKeys.DarkTheme, _viewModel.DarkTheme);
                         break;
                     case nameof(AppViewModel.SelectedColor):
-                        _prefs.SetColor(PrefKeys.SelectedColor, _viewModel.SelectedColor ?? ColorHelpers.DefaultPrimaryColor);
+                        _prefs.SetColor(PrefKeys.SelectedColor,
+                            _viewModel.SelectedColor ?? ColorHelpers.DefaultPrimaryColor);
                         break;
                     case nameof(AppViewModel.IsCustomColor):
                         _prefs.Set(PrefKeys.IsCustomColor, _viewModel.IsCustomColor);
                         break;
                     case nameof(AppViewModel.CustomColor):
-                        _prefs.SetColor(PrefKeys.CustomColor, _viewModel.CustomColor ?? ColorHelpers.DefaultPrimaryColor);
+                        _prefs.SetColor(PrefKeys.CustomColor,
+                            _viewModel.CustomColor ?? ColorHelpers.DefaultPrimaryColor);
                         break;
                     case nameof(AppViewModel.SelectedFontFamily):
                         _prefs.Set(PrefKeys.FontFamily, _viewModel.SelectedFontFamily);
@@ -648,10 +673,21 @@ namespace FountOfHopeStudyBiblePC
                         break;
 
                     case Screen.Reader r:
-                        RootContent.Content = new ReaderScreen(
+                        var readerScreen = new ReaderScreen(
                             passage: r.Passage ?? _viewModel.PrimaryPassage,
                             databaseHelper: _databaseHelper,
                             onPassageChange: OnReaderPassageChanged);
+                        readerScreen.BackRequested += () =>
+                        {
+                            _viewModel.GoBack();
+                            NavigateToCurrentScreen();
+                        };
+                        readerScreen.ScreenChangeRequested += screen =>
+                        {
+                            _viewModel.NavigateTo(screen);
+                            NavigateToCurrentScreen();
+                        };
+                        RootContent.Content = readerScreen;
                         break;
 
                     case Screen.Bookmarks:
@@ -693,7 +729,8 @@ namespace FountOfHopeStudyBiblePC
                             currentVersionKey: _viewModel.CurrentDbName,
                             onVersionChange: newKey =>
                             {
-                                _viewModel.CurrentVersionAbbr = BibleVersionUtils.VersionMap.GetValueOrDefault(newKey, "Bible");
+                                _viewModel.CurrentVersionAbbr =
+                                    BibleVersionUtils.VersionMap.GetValueOrDefault(newKey, "Bible");
                                 _viewModel.CurrentDbName = newKey;
                             });
                         break;
@@ -779,7 +816,9 @@ namespace FountOfHopeStudyBiblePC
 
         private void NavigateToScreen(Screen screen)
         {
-            _viewModel.NavigateTo(screen is Screen.Reader ? new Screen.Reader(_viewModel.PrimaryPassage) : screen);
+            _viewModel.NavigateTo(screen is Screen.Reader
+                ? new Screen.Reader(_viewModel.PrimaryPassage)
+                : screen);
             NavigateToCurrentScreen();
         }
 
@@ -814,7 +853,8 @@ namespace FountOfHopeStudyBiblePC
                     "FountOfHopeStudyBiblePC", "textures");
                 Directory.CreateDirectory(dir);
 
-                var destFile = Path.Combine(dir, $"custom_bg_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.jpg");
+                var destFile = Path.Combine(dir,
+                    $"custom_bg_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.jpg");
                 File.Copy(sourcePath, destFile, overwrite: true);
                 return destFile;
             }

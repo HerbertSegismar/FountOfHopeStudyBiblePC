@@ -14,6 +14,8 @@ namespace FountOfHopeStudyBiblePC.Views
 {
     public partial class ReaderScreen : UserControl
     {
+        public event Action? BackRequested;
+        public event Action<Screen>? ScreenChangeRequested;
         private readonly PassageSelection _passage;
         private readonly DatabaseHelper? _databaseHelper;
         private readonly Action<PassageSelection> _onPassageChange;
@@ -710,7 +712,9 @@ namespace FountOfHopeStudyBiblePC.Views
                     crossRefHelper: _crossRefHelper,
                     refreshKey: 0,
                     onVerseCommentaryClick: OnVerseCommentaryClick,
-                    onWordHighlightAction: ActivateWordHighlightMode);
+                    onWordHighlightAction: ActivateWordHighlightMode,
+                    onBack: () => BackRequested?.Invoke(),
+                    onScreenChange: screen => ScreenChangeRequested?.Invoke(screen));
             }
             else
             {
@@ -737,11 +741,13 @@ namespace FountOfHopeStudyBiblePC.Views
                     crossRefHelper: _crossRefHelper,
                     refreshKey: 0,
                     onVerseCommentaryClick: OnVerseCommentaryClick,
-                    onWordHighlightAction: ActivateWordHighlightMode);
+                    onWordHighlightAction: ActivateWordHighlightMode,
+                    onBack: () => BackRequested?.Invoke(),
+                    onScreenChange: screen => ScreenChangeRequested?.Invoke(screen));
                 _currentIndependentReader = independent;
                 ReaderHost.Content = independent;
             }
-
+            
             _wordHighlightHost = ReaderHost.Content as IWordHighlightHost;
         }
 
