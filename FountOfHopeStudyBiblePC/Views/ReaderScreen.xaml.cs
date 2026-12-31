@@ -92,7 +92,9 @@ namespace FountOfHopeStudyBiblePC.Views
             _primaryCurrent = passage.With(verse: 1);
             _secondaryCurrent = _viewModel.SecondaryPassage.With(verse: 1);
             _targetVerse = passage.Verse;
-            _secondaryTargetVerse = _viewModel.SecondaryPassage.Verse;
+            _secondaryTargetVerse = _viewModel.MultiVersion && !_viewModel.ScrollSync
+                ? null
+                : _viewModel.SecondaryPassage.Verse;
 
             _subheadingsDbHelper = new DatabaseHelper("kjvsubheadings.sqlite3");
 
@@ -207,10 +209,13 @@ namespace FountOfHopeStudyBiblePC.Views
                     break;
 
                 case nameof(AppViewModel.ScrollSync):
-                    if (_viewModel.MultiVersion && _viewModel.ScrollSync)
+                    if (_viewModel.MultiVersion)
                     {
-                        _viewModel.SecondaryPassage = _viewModel.PrimaryPassage;
-                        _secondaryCurrent = _primaryCurrent;
+                        if (_viewModel.ScrollSync)
+                        {
+                            _viewModel.SecondaryPassage = _viewModel.PrimaryPassage;
+                            _secondaryCurrent = _primaryCurrent;
+                        }
                         RenderCurrentMode();
                     }
                     break;
@@ -774,6 +779,9 @@ namespace FountOfHopeStudyBiblePC.Views
             _viewModel.SecondaryPassage = newPassage;
             _currentIndependentReader?.SetSecondaryPassage(newPassage);
         }
+
+        public void SetSecondaryPassage(PassageSelection passage)
+            => OnSecondaryPassageChanged(passage);
 
         private void OnPrimaryWordPress(string word)
         {

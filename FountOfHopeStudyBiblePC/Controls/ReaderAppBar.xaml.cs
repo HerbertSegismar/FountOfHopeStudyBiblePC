@@ -19,7 +19,8 @@ namespace FountOfHopeStudyBiblePC.Controls
         private const double IconButtonSize = 35;
         private const double LandscapeHeight = 40;
         private const double PortraitHeight = 80;
-        private const double NarrowWidthThreshold = 500;
+        private const double NarrowWidthThreshold = 400;
+        private const double WideWidthThreshold = 600;
 
         private readonly AppViewModel _viewModel;
         private readonly ReaderAppBarPane _pane;
@@ -47,6 +48,7 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private bool? _lastIsLandscape;
         private bool? _lastIsNarrow;
+        private bool? _lastIsWide;
 
         public ReaderAppBar(AppViewModel viewModel,
             ReaderAppBarPane pane = ReaderAppBarPane.Primary)
@@ -73,7 +75,11 @@ namespace FountOfHopeStudyBiblePC.Controls
                 var narrowChanged = _lastIsNarrow != isNarrow;
                 _lastIsNarrow = isNarrow;
 
-                if (orientationChanged || narrowChanged)
+                var isWide = IsWide;
+                var wideChanged = _lastIsWide != isWide;
+                _lastIsWide = isWide;
+
+                if (orientationChanged || narrowChanged || wideChanged)
                     BuildActions();
             };
 
@@ -156,6 +162,7 @@ namespace FountOfHopeStudyBiblePC.Controls
 
         private bool IsLandscape => ActualWidth > ActualHeight;
         private bool IsNarrow => ActualWidth > 0 && ActualWidth < NarrowWidthThreshold;
+        private bool IsWide => ActualWidth >= WideWidthThreshold;
 
         private bool ApplyOrientationLayout()
         {
@@ -255,7 +262,10 @@ namespace FountOfHopeStudyBiblePC.Controls
             var isMulti = _viewModel.MultiVersion;
 
             bool showNavRow = isMulti || isLandscape;
-            bool showThemeRow = !isMulti || !isLandscape;
+            // Theme/color buttons show in every layout, EXCEPT landscape
+            // multi-version where they'd crowd the per-pane app bar — unless
+            // the pane is wide enough to accommodate them alongside the nav row.
+            bool showThemeRow = !isMulti || !isLandscape || IsWide;
 
             if (showNavRow)
             {

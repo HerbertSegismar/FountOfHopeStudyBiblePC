@@ -60,10 +60,6 @@ namespace FountOfHopeStudyBiblePC
                     UpdateAppBar();
                     break;
 
-                // Multi-version changes the outer app bar: it's hidden when
-                // the reader is showing, because each pane owns its own
-                // ReaderAppBar. Without this case the outer app bar would stay
-                // visible alongside the per-pane ones.
                 case nameof(AppViewModel.MultiVersion):
                     UpdateAppBar();
                     break;
@@ -82,6 +78,12 @@ namespace FountOfHopeStudyBiblePC
                     if (!_viewModel.ShowNavigationModal) break;
                     _viewModel.ShowNavigationModal = false;
                     Dispatcher.BeginInvoke(new Action(OpenNavigationModal), DispatcherPriority.Background);
+                    break;
+
+                case nameof(AppViewModel.ShowSecondaryNavigationModal):
+                    if (!_viewModel.ShowSecondaryNavigationModal) break;
+                    _viewModel.ShowSecondaryNavigationModal = false;
+                    Dispatcher.BeginInvoke(new Action(OpenSecondaryNavigationModal), DispatcherPriority.Background);
                     break;
 
                 case nameof(AppViewModel.ShowPrimaryVersionDropdown):
@@ -235,8 +237,6 @@ namespace FountOfHopeStudyBiblePC
                 if (_viewModel.MultiVersion)
                 {
                     // Multi-version readers own their own per-pane app bars.
-                    // Blank the top-level host so we don't end up with a
-                    // redundant third bar above them.
                     AppBarHost.Content = null;
                     return;
                 }
@@ -288,6 +288,34 @@ namespace FountOfHopeStudyBiblePC
                     initialBookNumber: _viewModel.PrimaryPassage.BookNumber,
                     initialChapter: _viewModel.PrimaryPassage.Chapter,
                     initialVerse: _viewModel.PrimaryPassage.Verse)
+                { Owner = this }.Show();
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Opens the navigation modal for the secondary pane in independent
+        /// multi-version mode. Selecting a passage updates only the secondary
+        /// pane — the primary pane, its scroll position, and the navigation
+        /// stack are all left untouched.
+        /// </summary>
+        private void OpenSecondaryNavigationModal()
+        {
+            try
+            {
+                new NavigationModal(
+                    viewModel: _viewModel,
+                    databaseHelper: _databaseHelper,
+                    onPassageSelected: passage =>
+                    {
+                        _viewModel.SecondaryPassage = passage;
+                        if (RootContent.Content is ReaderScreen readerScreen)
+                            readerScreen.SetSecondaryPassage(passage);
+                    },
+                    onDismiss: () => { },
+                    initialBookNumber: _viewModel.SecondaryPassage.BookNumber,
+                    initialChapter: _viewModel.SecondaryPassage.Chapter,
+                    initialVerse: _viewModel.SecondaryPassage.Verse)
                 { Owner = this }.Show();
             }
             catch { }

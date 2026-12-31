@@ -51,7 +51,6 @@ namespace FountOfHopeStudyBiblePC.Views.Modals
         public void HandleCardMouseDown(object sender, MouseButtonEventArgs e)
         {
             _dismissArmed = false;
-            if (sender is UIElement el) el.CaptureMouse();
             e.Handled = true;
         }
 
